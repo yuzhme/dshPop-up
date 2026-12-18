@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dshPop-up",
+    "description": "在输入框中键入 @ 选择当前会话的 AI 产出、我发出的文件、当前工作区的对话与已启用插件；文件名实时过滤，不混入依赖或符号。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
