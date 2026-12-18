@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-output-reference",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Attributed-output @ references for the DeepSeek Harness composer: files, conversations, and plugins.",
   "license": "MIT",

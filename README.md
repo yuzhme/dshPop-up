@@ -7,10 +7,10 @@
 打开 **插件 → 添加插件**，粘贴下面的地址。安装后点击「立即启用」。
 
 ```text
-https://github.com/yuzhme/dshPop-up/releases/download/v0.1.0/local-dsh-output-reference-0.1.0.tgz
+https://github.com/yuzhme/dshPop-up/releases/download/v0.1.1/local-dsh-output-reference-0.1.1.tgz
 ```
 
-此地址已在隔离的 DSH `0.3.0-rc.3` 验证。普通仓库地址能被识别，但本次连接 GitHub 超时。
+截图和安装流程此前用 v0.1.0 验证。普通仓库地址能被识别，但本次连接 GitHub 超时。
 
 ## 打开弹窗并插入引用
 
@@ -44,3 +44,8 @@ https://github.com/yuzhme/dshPop-up/releases/download/v0.1.0/local-dsh-output-re
 候选按文件名匹配，设计上不按扩展名限制。界面实测覆盖了无扩展名的文本样本；其他文件类型未逐一验证。插件不会扫描整个工作区：没有会话记录的磁盘文件、其他会话未交付的临时文件不属于候选范围。普通 Markdown 附件 `验收样本-123.md` 已发送，但本次没有出现在候选里；其他附件、其他工作区隔离和缓存时长未做界面验证。
 
 Bundle 声明支持 DSH `>=0.3.0-0 <0.3.1-0`。许可证为 [MIT](LICENSE)。
+
+## 对话
+
+输入 @ 后切到「对话」。有候选时，「当前工作区」排在首位；其他工作区按名称分别列出，可直接选择其中的对话。无标题或仍使用 session-<uuid> 默认标题的会话不显示。
+

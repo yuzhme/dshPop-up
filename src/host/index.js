@@ -18,6 +18,15 @@ async function sessionList(catalog, signal, ctx, scopeSessionId) {
   return all.filter(s => !ra || ra.allows({ kind: 'session', id: s.id })).map(s => ({ id: s.id, title: s.title, archived: s.archived, workspaceId: s.workspaceId, workspacePath: s.workspacePath, cwd: s.header.cwd, createdAt: s.createdAt, origin: s.origin ?? s.header.origin, live: s.live }));
 }
 
+/** Workspace descriptors referenced by the visible conversation list, in registry display order. */
+function workspaceList(ctx, sessions) {
+  const used = new Set(sessions.map(s => s.workspaceId).filter(Boolean));
+  const registry = ctx.get('workspaceRegistry');
+  return (registry?.list?.() ?? [])
+    .filter(w => used.has(w.id))
+    .map(w => ({ id: w.id, title: typeof w.title === 'string' ? w.title : '', path: typeof w.path === 'string' ? w.path : '' }));
+}
+
 async function pluginsList(ctx) {
   // Localized metadata already read by the plugin package provider; no plugin starts for this read.
   const manager = ctx.get('pluginManager');
@@ -104,7 +113,8 @@ export function apply(ctx, config) {
         }
         if (url.pathname === ENDPOINT && url.searchParams.get('action') === 'sessions') {
           const requested = url.searchParams.get('session') ?? '';
-          return json(200, { sessions: await sessionList(catalog, signal, ctx, requested || undefined) });
+          const sessions = await sessionList(catalog, signal, ctx, requested || undefined);
+          return json(200, requested ? { sessions, workspaces: workspaceList(ctx, sessions) } : { sessions });
         }
         return json(404, { error: 'unknown action' });
       } catch (error) {

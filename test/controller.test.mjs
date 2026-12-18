@@ -264,7 +264,7 @@ test('validation gates insert; after it resolves true the atomic pick is sent', 
   assert.equal(inserted[1].label, 'report.md');
 });
 
-test('tabs: conversations exclude subagents and other workspaces; plugin query only name/description; ctrl keys select', async () => {
+test('tabs: conversations exclude subagents and archived rows but include other workspaces; plugin query only name/description; ctrl keys select', async () => {
   const sessions = [
     { id: 's1', title: 'Alpha workspace chat', workspaceId: 'w1', live: true, updatedAt: 3 },
     { id: 's2', title: 'Archived Alpha', workspaceId: 'w1', archived: true, updatedAt: 2 },
@@ -278,15 +278,16 @@ test('tabs: conversations exclude subagents and other workspaces; plugin query o
   c.track({ sessionId: 's1', draft: '@', caret: 1, rev: 1 });
   await tick();
   c.setTab('s1', 'session');
-  assert.deepEqual(c.rowsFor().map(r => r.id), ['s1', 's2']);
-  c.track({ sessionId: 's1', draft: '@arch', caret: 5, rev: 2 });
-  assert.deepEqual(c.rowsFor().map(r => r.id), ['s2']);
+  assert.deepEqual(c.rowsFor().map(r => r.id), ['s1', 's5']);
+  assert.equal(c.rowsFor().some(r => r.archived), false);
+  c.track({ sessionId: 's1', draft: '@other', caret: 6, rev: 2 });
+  assert.deepEqual(c.rowsFor().map(r => r.id), ['s5']);
   assert.equal(c.key('s1', fakeKey('Enter')), true);
   await tick(); await tick();
   assert.ok(picked, 'conversation selection inserted');
-  assert.equal(picked[1].label, 'Archived Alpha');
+  assert.equal(picked[1].label, 'Other workspace');
   assert.equal(picked[1].appearance, 'session');
-  assert.match(picked[1].ref, /^@\[Archived Alpha\]\(dsh-session:[A-Za-z0-9_-]+\)$/u);
+  assert.match(picked[1].ref, /^@\[Other workspace\]\(dsh-session:[A-Za-z0-9_-]+\)$/u);
   c.track({ sessionId: 's1', draft: '@', caret: 1, rev: 3 });
   c.setTab('s1', 'plugin');
   assert.deepEqual(c.rowsFor().map(r => r.id), ['p.a', 'p.b']);
@@ -350,8 +351,81 @@ test('tabs: conversations exclude subagents and other workspaces; plugin query o
   assert.equal(d.inserted[1].label, planRow.name);
   assert.ok(!c.data.plugins.some(p => p.id === '@local/dsh-output-reference'));
   assert.equal(c.cache.sessions.sessions.some(s => s.origin === 'subagent'), true, 'filtered at render, not global destructive cache');
+  assert.equal(c.cache.sessions.sessions.some(s => s.archived === true), true, 'archived metadata stays available for file source titles');
   };
   await run();
+});
+
+test('grouped conversations keep current first, traverse and insert other workspaces, and filter by workspace label', async () => {
+  const sessions = [
+    { id: 's1', title: 'Current live', workspaceId: 'w1', live: true, updatedAt: 1 },
+    { id: 's2', title: 'Current archived', workspaceId: 'w1', archived: true, updatedAt: 2 },
+    { id: 's3', title: 'Child', workspaceId: 'w1', origin: 'subagent', updatedAt: 99 },
+    { id: 's4', title: 'Side chat', workspaceId: 'w1', origin: 'side', updatedAt: 99 },
+    { id: 's5', title: 'Deploy notes', workspaceId: 'w2', updatedAt: 5 },
+    { id: 's6', title: 'Review checklist', workspaceId: 'w3', updatedAt: 4 },
+    { id: 's7', title: 'Archived elsewhere', workspaceId: 'w3', archived: true, updatedAt: 99 },
+    { id: 'orphan', title: 'Orphan with current cwd', cwd: 'C:/DSHWorkspace/Create', updatedAt: 100 },
+    { id: 'session-e68f590d-47ee-43c3-8036-e252189b40ca', title: 'session-e68f590d-47ee-43c3-8036-e252189b40ca', workspaceId: 'w3', updatedAt: 101 },
+  ];
+  const workspaces = [
+    { id: 'w3', title: 'siyuannote', path: 'C:/repos/siyuannote' },
+    { id: 'w1', title: 'Create', path: 'C:/DSHWorkspace/Create' },
+    { id: 'w2', title: 'Alpha', path: 'C:/repos/alpha' },
+  ];
+  const picks = [];
+  const t = transport([file('mine.md', 'ai')], sessions);
+  t.fetchSessions = async () => ({ sessions, workspaces });
+  const c = new PickerController({ transport: t, insertReference: (...args) => { picks.push(args); return true; } });
+  c.track({ sessionId: 's1', draft: '@', caret: 1, rev: 1 });
+  await tick();
+  assert.deepEqual(c.data.workspaces.map(w => w.title), ['siyuannote', 'Create', 'Alpha']);
+  assert.deepEqual(c.rowsFor().map(r => r.name), ['mine.md'], 'the file tab still only renders catalogue files');
+  c.setTab('s1', 'session');
+  assert.deepEqual(c.rowsFor().map(r => r.id), ['s1', 's6', 's5'], 'current group first, then registry order; archived and subagent/side omitted');
+  assert.equal(c.rowsFor().some(r => /^session-[0-9a-f-]{36}$/iu.test(r.title)), false, 'untitled UUID placeholders are omitted');
+
+  assert.equal(c.key('s1', fakeKey('ArrowUp')), true);
+  assert.equal(c.state.active, 2, 'keyboard wraps from the first current row to the last other-workspace row');
+  assert.equal(c.key('s1', fakeKey('Enter')), true);
+  await tick(); await tick();
+  assert.equal(picks.length, 1);
+  assert.equal(picks[0][0], 's1');
+  assert.equal(picks[0][1].label, 'Deploy notes');
+  assert.equal(picks[0][1].source, 'reference');
+  assert.equal(picks[0][1].appearance, 'session');
+  assert.match(picks[0][1].ref, /^@\[Deploy notes\]\(dsh-session:[A-Za-z0-9_-]+\)$/u);
+  assert.deepEqual(picks[0][2], { start: 0, end: 1, draftRev: 1 }, 'the original @ token span and draft revision are preserved');
+
+  c.track({ sessionId: 's1', draft: '@', caret: 1, rev: 2 });
+  await tick();
+  c.setTab('s1', 'session');
+  const workspaceQuery = '@siyuannote';
+  c.track({ sessionId: 's1', draft: workspaceQuery, caret: workspaceQuery.length, rev: 3 });
+  assert.deepEqual(c.rowsFor().map(r => r.id), ['s6'], 'a workspace label matches all conversations in that group');
+  assert.equal(c.key('s1', fakeKey('Tab')), true);
+  await tick(); await tick();
+  assert.equal(picks.length, 2);
+  assert.equal(picks[1][1].label, 'Review checklist');
+  assert.deepEqual(picks[1][2], { start: 0, end: workspaceQuery.length, draftRev: 3 });
+
+  c.track({ sessionId: 's1', draft: '@', caret: 1, rev: 4 });
+  await tick();
+  c.setTab('s1', 'session');
+  assert.equal(await c.pickKey('s1', 'session', 's6'), true, 'logical row keys select across groups');
+  assert.equal(picks.length, 3);
+  assert.equal(picks[2][1].label, 'Review checklist');
+
+  c.track({ sessionId: 's1', draft: '@', caret: 1, rev: 5 });
+  await tick();
+  c.setTab('s1', 'session');
+  c.track({ sessionId: 's1', draft: '@does-not-exist', caret: 15, rev: 6 });
+  assert.deepEqual(c.rowsFor(), []);
+  assert.equal(c.key('s1', fakeKey('Enter')), true, 'an empty result still owns Enter without inserting or submitting');
+  assert.equal(picks.length, 3);
+
+  c.track({ sessionId: 's1', draft: '@session-e68f', caret: 13, rev: 7 });
+  assert.deepEqual(c.rowsFor(), [], 'a raw placeholder UUID is not a selectable conversation filter');
 });
 
 function fakeKey(key) { return { key, preventDefault() {}, stopPropagation() {} }; }

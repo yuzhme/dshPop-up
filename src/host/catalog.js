@@ -71,9 +71,10 @@ export class OutputCatalog {
   }
 
   /**
-   * Conversation candidates for one open picker. The scope mirrors the client's conversations tab:
-   * current session plus ordinary sessions in its workspace, with archived rows kept and
-   * subagent/side rows excluded. Only that scoped id set pays for title-snapshot reads.
+   * Session metadata available to one open picker: every ordinary session visible to this caller
+   * and attached to a registered workspace. `cwd` is never treated as membership. Archived rows
+   * remain available for file source-title lookup; the conversation view excludes them.
+   * The requested session is still the authorization anchor and must be visible.
    */
   async sessionChoices(sessionId, signal) {
     const all = await this.sessions(signal, { titles: false });
@@ -82,10 +83,7 @@ export class OutputCatalog {
     const ra = this.ctx.get('remoteAccess');
     const allowed = (s) => !ra || ra.allows({ kind: 'session', id: s.id });
     if (!allowed(current)) throw codedError('session-not-visible');
-    const ws = current.workspaceId ? await this.workspaceInfo(current.workspaceId, all) : { id: undefined, path: current.header.cwd };
-    const root = ws.path ?? current.header.cwd;
-    const inWorkspace = (s) => s.id === sessionId || (ws.id ? s.workspaceId === ws.id : (!s.workspaceId && root && s.header?.cwd && pathKey(s.header.cwd) === pathKey(root)));
-    const selected = all.filter(s => s.origin !== 'subagent' && s.origin !== 'side' && allowed(s) && inWorkspace(s));
+    const selected = all.filter(s => s.origin !== 'subagent' && s.origin !== 'side' && s.workspaceId && allowed(s));
     const query = this.ctx.get('sessionQuery');
     let titles = [];
     if (selected.length > 0 && query?.readTitleSnapshots) {

@@ -1,11 +1,12 @@
 // A-trigger controller: owns the small UI state machine and talks to the read-only Host catalogue.
 // Kept independent of React so keyboard and insertion rules can be unit tested.
 import { initialPickerState, pickerReduce, filterRows, filterNamed, splitFileSections, activeAt, normalizeKeyword, pathKey } from '../shared/catalog.js';
+import { buildSessionGroups } from '../shared/session-groups.js';
 import { fetchCatalog, fetchSessions, fetchPlugins } from './api.js';
 
 export const api = { fetchCatalog, fetchSessions, fetchPlugins };
 export const EMPTY_DATA = Object.freeze({
-  files: undefined, scope: undefined, sessions: [], plugins: [], loading: true, error: null, filesUpdated: 0, now: Date.now(),
+  files: undefined, scope: undefined, sessions: [], workspaces: [], plugins: [], loading: true, error: null, filesUpdated: 0, now: Date.now(),
   currentStatus: 'idle', workspaceStatus: 'idle', sessionsStatus: 'idle', pluginsStatus: 'idle',
   currentFiles: [], workspaceFiles: [], errors: Object.freeze({ current: null, workspace: null, sessions: null, plugins: null }),
   catalogFailed: false, catalogUpdatedAt: 0,
@@ -40,6 +41,7 @@ export class PickerController {
     this.requests = { current: null, workspace: null, sessions: null, plugins: null };
     this.generation = 0;
     this.rawSessions = [];
+    this.rawWorkspaces = [];
     this.sessionsReady = false;
     this.sessionsFetch = null;
     this.fetchSerial = 0;
@@ -242,6 +244,7 @@ export class PickerController {
     const cached = this.cache.sessions;
     if (cached && this.cache.sessionsSessionId === sessionId && Date.now() - this.cache.sessionsAt < 4000) {
       this.rawSessions = Array.isArray(cached.sessions) ? cached.sessions : [];
+      this.rawWorkspaces = Array.isArray(cached.workspaces) ? cached.workspaces : [];
       this.sessionsReady = true;
       this.applySessions(gen, sessionId);
       return;
@@ -264,6 +267,7 @@ export class PickerController {
       this.cache.sessionsSessionId = sessionId;
       if (sessionId === this.sessionId) {
         this.rawSessions = Array.isArray(value?.sessions) ? value.sessions : [];
+        this.rawWorkspaces = Array.isArray(value?.workspaces) ? value.workspaces : [];
         this.sessionsReady = true;
       }
       if (gen === this.generation && sessionId === this.sessionId) this.applySessions(gen, sessionId);
@@ -279,22 +283,17 @@ export class PickerController {
     if (!this.sessionsReady) return;
     const scope = this.data.scope;
     if (!scope) {
-      this.commitData(gen, { sessions: [], sessionsStatus: 'ready', errors: { sessions: null } });
+      this.commitData(gen, { sessions: [], workspaces: [], sessionsStatus: 'ready', errors: { sessions: null } });
       return;
     }
     const rows = this.rawSessions
-      .filter(s => s.origin !== 'subagent' && s.origin !== 'side')
-      .map(s => ({ ...s, project: s.workspaceId === scope.workspaceId ? undefined : (s.workspacePath ?? s.cwd ?? '') }));
-    const sameWs = (list) => list.filter(s => {
-      if (scope.workspaceId) return s.workspaceId === scope.workspaceId;
-      if (s.workspaceId) return false;
-      return normalizePath(scope.workspacePath ?? scope.sessionPath) !== '' && normalizePath(scope.workspacePath ?? scope.sessionPath) === normalizePath(s.workspacePath ?? s.cwd);
+      .filter(s => s.origin !== 'subagent' && s.origin !== 'side');
+    this.commitData(gen, {
+      sessions: rows,
+      workspaces: Array.isArray(this.rawWorkspaces) ? this.rawWorkspaces : [],
+      sessionsStatus: 'ready',
+      errors: { sessions: null },
     });
-    const thisSession = rows.find(s => s.id === sessionId);
-    const scoped = sameWs(rows);
-    if (thisSession && !scoped.some(s => s.id === sessionId)) scoped.push(thisSession);
-    scoped.sort((a, b) => (b.live === true ? 1 : 0) - (a.live === true ? 1 : 0) || (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
-    this.commitData(gen, { sessions: scoped, sessionsStatus: 'ready', errors: { sessions: null } });
   }
 
   async startWorkspace(gen, sessionId, expectedScope) {
@@ -375,7 +374,15 @@ export class PickerController {
       // The file page no longer owns a type sub-filter; it always uses the full output catalogue.
       return [...filterRows(sections.session, state.query, 'all'), ...filterRows(sections.workspace, state.query, 'all')];
     }
-    if (state.tab === 'session') return data.scope ? filterNamed(data.sessions ?? [], state.query, ['title']) : [];
+    if (state.tab === 'session') {
+      if (!data.scope) return [];
+      return buildSessionGroups(data.sessions ?? [], {
+        scope: data.scope,
+        workspaces: data.workspaces ?? [],
+        query: state.query,
+        english: this.english === true,
+      }).rows;
+    }
     return filterNamed(data.plugins ?? [], state.query, ['name', 'description']);
   }
   clampActive() {
@@ -467,7 +474,7 @@ export class PickerController {
     // Defence-in-depth: re-evaluate the keyword at pick time against the visible row.
     const query = state.query;
     if (activeTab === 'file' && !filterRows([row], query, 'all').length) return false;
-    if (activeTab === 'session' && !filterNamed([row], query, ['title']).length) return false;
+    if (activeTab === 'session' && !this.rowsFor().some(r => r.id === row.id)) return false;
     if (activeTab === 'plugin' && !filterNamed([row], query, ['name', 'description']).length) return false;
     return this.commitPick(sessionId, row, at);
   }
