@@ -5,9 +5,15 @@
 - 最后更新：2026-12-19
 - 用途：记录 dshPop-up 插件与 DSH 版本的兼容性、决定兼容性的关键接口点、判定规则，以及新版本发布后的更新流程
 
-> 说明：DSH 当前使用 `0.x` 版本号体系。本文中“DSH 3 系列”指 `0.3.0` 版本族（`0.3.0-rc.x`、`0.3.0-alpha.x` 与 `0.3.0` 正式版）。文档没有列出的版本均视为未验证。
+> 说明：DSH 当前使用 `0.x` 版本号体系。本文按代码已适配的主版本系列记录兼容范围：当前已适配 3 系列，范围下限 `0.3.0-0`、上限为整个 3 系列（`engines.dsh: ">=0.3.0-0 <4.0.0-0"`，含全部 3.x）；适配到 4 系列后改为 `>=0.3.0-0 <5.0.0-0`（含全部 4.x，即使 4 系列尚未出完也一样）。文档没有列出的版本均视为未验证。
 
 ## 1. 兼容版本清单
+
+**当前范围摘要**：
+
+- 最小兼容 DSH 版本（下限 L）：`0.3.0-0`
+- 当前兼容范围：`engines.dsh: ">=0.3.0-0 <4.0.0-0"` —— DSH `0.3.0-0` 起至整个 3 系列（含全部 3.x，不含 `4.0.0`）
+- 区间规则：下限取本清单记录的最小兼容 DSH 版本；上限为完整覆盖代码已适配的最高主版本系列；区间写法与判定规则见第 3 节，更新流程见第 4 节
 
 ### 1.1 总览
 
@@ -15,8 +21,8 @@
 |---|---|---|---|
 | `0.3.0-rc.3`（当前使用） | 实测通过 | 2026-12-19 | 隔离 DSH Web 验收：按 npm 包名安装 0.3.0 与 0.3.1、检测到更新并取消/确认到 0.3.1、管理页「添加插件」安装 0.3.1、`@` 的「文件（2）/ 对话（7）/ 插件（2）」三页签可用；README 截图同样取自 `0.3.0-rc.3` 环境 |
 | `0.3.0-rc.2` | 实测通过 | 2026-12-18 及以前（精确日期未单独留存） | 原文记录“已实窗验证 `0.3.0-rc.2` 与 `0.3.0-rc.3`”；冷加载优化方案以 `0.3.0-rc.2` 为兼容目标 |
-| 其他 `V0.3.0` 版本（含 `0.3.0` 正式版、`0.3.0-rc.1`、`0.3.0-alpha.1` 及其他未列出的预发布版本） | 推断可用 | 未实测（以接口核对日期为准） | 同属 `0.3.0` 版本族；`package.json` 声明 `engines.dsh: ">=0.3.0-0 <0.3.1-0"`；`docs/DETAIL.zh.md` 记录“兼容所有 DSH V0.3.0 版本”；按第 3 节规则，需第 2.1 节关键接口未发生变更 |
-| `<0.3.0` 或 `>=0.3.1-0` 的其他 DSH 版本（如未来 `0.4`、`1.x`、`4.x` 等） | 未声明兼容（需核对/实测后新增） | — | 超出当前 `engines.dsh` 范围，不能默认兼容；先按第 4 节核对接口、实测通过并更新 `engines.dsh` 与本文档 |
+| 其他 3 系列版本（含 `0.3.0` 正式版、`0.3.0-rc.1`、`0.3.0-alpha.1` 及其他 `0.3.x`，含尚未发布的 `0.3.x`） | 推断可用 | 未实测（以接口核对日期为准） | 同属已适配的 3 系列；`engines.dsh: ">=0.3.0-0 <4.0.0-0"`；按第 3 节规则，需第 2.1 节关键接口未发生变更 |
+| `<0.3.0` 或 `>=4.0.0-0` 的其他 DSH 版本（如 4 系列及以后） | 未声明兼容（需核对/实测后新增） | — | 超出当前 `engines.dsh` 范围，不能默认兼容；先按第 4 节核对接口、实测通过并更新 `engines.dsh` 与本文档 |
 
 ### 1.2 实测记录明细
 
@@ -45,7 +51,7 @@
 | 6 | `src/client/Picker.jsx`：`Picker(props)`（L50–L238）；`src/client/picker-geometry.js`：`pickerAnchorFrame()`（L17–L24）、`PICKER_TARGET_HEIGHT`（L6） | `@deepseek-ai/dsh-client-ui-primitives/client` 导出的 `MenuSurface`、`useAnchoredMaxHeight`（Picker.jsx import L6，使用 L64、L223）；`createPortal` 到 `document.body`（L237）；锚点 `anchorRef.current?.closest('[data-composer-card]')`（L74、L83）的 `getBoundingClientRect()`（L76）用于 fixed 定位；`window` 的 `resize`/`scroll` 监听与 `ResizeObserver`（L80–L84）；`document` 捕获 `pointerdown` 外部点击关闭（L89–L91）；`onMouseDown` 的 `preventDefault`（`keep`，L68） | 弹窗被 composer 滚动容器裁剪、位置错位/超出窗口、层级错误、点击外部不关闭、样式与宿主主题不匹配 |
 | 7 | `src/client/controller.js`：`PickerController` —— `buildReference()`（L489–L505）、`commitPick()`（L507–L536）、`pickGui()`/`pickKey()`（L463–L487）、`key()`（L427–L460）、`decodePluginReference()`/`decodePlanReference()`/`sessionReference()`/`pluginReference()`（L540 起） | 引用载荷契约：`{ reference: { source, ref, label, appearance?, clipboardText }, span: { start, end, draftRev } }`；`source` 取值 `reference` / `output-plan` / `output-plugin`；会话引用格式 `@[title](dsh-session:...)`（L575）；`span` 必须携带当前草稿版本 `draftRev` | 插入被拒绝（`draft-changed` / `unavailable`）、引用 chip 显示/发送异常、会话或插件引用解析失败 |
 | 8 | `src/client/api.js`：`call()`（L4–L20，基于 `document.baseURI` 请求同源 `/api/plugins/dsh-output-reference`）；`src/host/protocol.js`：`ROUTE_PREFIX`；`src/host/index.js`：`apply(ctx)`（L64–L129） | Host `connection.fetch.register({ path: ENDPOINT, methods: ['GET'], requestBody: 'buffered', fetch })`（L94–L128；`inject = ['connection', 'sessionQuery']` 见 L5；启动时最多重试 40×250ms，L66–L92）；客户端 `fetch` 同源 cookie 鉴权；宿主服务 `remoteAccess`、`workspaceRegistry`、`pluginManager`（读取可见会话、工作区与插件列表） | 弹窗能打开但列表空白、403/404；宿主路由前缀或鉴权方式变化时需适配 |
-| 9 | `package.json`（`dsh.bundle.patch`、`dsh.client`、`engines.dsh`）；`cordis.patch.yml`（插入行 `id: output-reference`、`name: '@yzen07/dsh-pop-up'`）；`scripts/build.mjs`（externals L37、模块 id L57）；`lib/client.js`（生成物，`window.__ModuleLoader__.load({ id: '@yzen07/dsh-pop-up', factory(require) { ... } })`） | 插件清单与客户端模块加载契约：`dsh.bundle.patch = ./cordis.patch.yml`；`dsh.client = { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-conversation', '@deepseek-ai/dsh-client-ui-input-trigger', '@deepseek-ai/dsh-client-ui-reference', '@deepseek-ai/dsh-api-session-controller'] }`；`engines.dsh = ">=0.3.0-0 <0.3.1-0"`；构建 externals：`react`、`react/jsx-runtime`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives/client` | 插件不加载或注入依赖不满足；DSH 调整模块加载器或外部依赖 → 需改 `scripts/build.mjs` 并重新生成 `lib/client.js`；`engines.dsh` 决定能否安装 |
+| 9 | `package.json`（`dsh.bundle.patch`、`dsh.client`、`engines.dsh`）；`cordis.patch.yml`（插入行 `id: output-reference`、`name: '@yzen07/dsh-pop-up'`）；`scripts/build.mjs`（externals L37、模块 id L57）；`lib/client.js`（生成物，`window.__ModuleLoader__.load({ id: '@yzen07/dsh-pop-up', factory(require) { ... } })`） | 插件清单与客户端模块加载契约：`dsh.bundle.patch = ./cordis.patch.yml`；`dsh.client = { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-conversation', '@deepseek-ai/dsh-client-ui-input-trigger', '@deepseek-ai/dsh-client-ui-reference', '@deepseek-ai/dsh-api-session-controller'] }`；`engines.dsh = ">=0.3.0-0 <4.0.0-0"`；构建 externals：`react`、`react/jsx-runtime`、`react-dom`、`@deepseek-ai/dsh-client-ui-primitives/client` | 插件不加载或注入依赖不满足；DSH 调整模块加载器或外部依赖 → 需改 `scripts/build.mjs` 并重新生成 `lib/client.js`；`engines.dsh` 决定能否安装 |
 
 ### 2.2 辅助依赖（不直接决定弹窗接管，但影响功能与内容）
 
@@ -65,7 +71,7 @@
    - 引用载荷结构 `{ source, ref, label, appearance?, clipboardText }` 与 `span: { start, end, draftRev }`、`dsh-session:` 引用格式；
    - `connection.fetch.register` 路由注册与 `/api/plugins/dsh-output-reference` 路径、客户端模块加载器与 `dsh.client.inject` 列表、`engines.dsh`。
 2. **任一核心接口发生变化 → 旧版本的实测结论不能自动沿用**，必须按第 4 节重新实测并更新本文档；实测通过后才能写“实测通过”，不通过则记录问题、修复适配或在清单中标“不兼容”。
-3. 文档未列出的版本一律“未验证”，不默认兼容。`engines.dsh` 范围外的版本，即使接口看起来相同，也需先按第 4 节实测并把新版本纳入 `engines.dsh`、发布新插件版本后才能安装——“接口兼容结论”和“可安装的版本范围”同时维护、同时发布。
+3. **兼容范围写法**：下限 L = 本清单记录的最小兼容 DSH 版本；上限 = 完整覆盖代码已适配的最高主版本系列 N。当前适配 3 系列：`engines.dsh = ">=0.3.0-0 <4.0.0-0"`（`0.3.0-0` 起至整个 3 系列，含全部 3.x）；适配到 4 系列后：`>=0.3.0-0 <5.0.0-0`（含全部 4.x，即使 4 系列尚未出完也一样）。只有第 2.1 节关键接口未变，才可按范围沿用清单最小版本的兼容结论；文档未列出的版本不默认兼容，`engines.dsh` 范围外的版本需按第 4 节核对/实测并更新声明与本文档后才能安装。
 4. 仅视觉变量/文案/非关键内部实现变化（第 2.2 节）不改变接管方式，可仍判兼容；但建议在下一次实窗验收时复核并补一条实测记录。
 5. **记录口径**：状态只用三种——
    - `实测通过`：必须写清测试日期、环境与测试范围（附证据文件）；
@@ -107,17 +113,19 @@
    - [ ] （可选）npm 版本检测与手动更新
 5. **更新本文档与版本声明**：
    - 第 1.1 节新增或更新对应行；实测通过必须写日期与范围；
-   - 兼容范围变化时，同步更新 `package.json` 的 `engines.dsh`、`cordis.patch.yml` 注释、`docs/DETAIL.zh.md` / `docs/DETAIL.en.md`，并按 `D:\Code\DSHWorkspace\Create\dshPop-up 发布与 GitHub 同步操作文档.md` 发布新版本；
-   - 若接口变化导致不兼容：在清单中记“不兼容（版本 + 原因）”，必要时收窄 `engines.dsh`。
+   - 兼容范围变化时，先按第 3 节规则重算区间（下限=清单最小兼容版本；上限=完整覆盖已适配最高主版本系列；适配到 4 系列为 `>=<L> <5.0.0-0`）并更新本文档，再同步更新 `package.json` 的 `engines.dsh`、`cordis.patch.yml` 注释、`docs/DETAIL.zh.md` / `docs/DETAIL.en.md`、README，最后按 `D:\Code\DSHWorkspace\Create\dshPop-up 发布与 GitHub 同步操作文档.md` 发布新版本（先文档、后发布）；
+   - 若本版不再保留旧接口（旧接口适配代码已删除、只走新接口）：从清单删除旧接口与旧版本条目，只保留新接口的版本范围与结论，下限上移并同步 `engines.dsh`；若仍保留旧接口适配，旧版本条目必须保留；
+   - 若接口变化导致不兼容但仍声明支持旧版本：在清单中记“不兼容（版本 + 原因）”，必要时收窄 `engines.dsh`。
 6. **提交与同步**：代码和本文档一并提交、同步到 GitHub（当前 npm 包 `files` 白名单不含本文件，本文件随源码仓库维护；如要随 npm 包分发，需同时调整 `package.json` 的 `files`）。在文末“维护记录”补一行。
 
 ### 4.3 判定示例
 
-- **示例 1（沿用结论）**：若 DSH 版本 4 的弹窗接管方式与已实测的版本 3（例如 `0.3.0-rc.3`）相同——第 2.1 节 9 项接口（`conversation.input.overlay` 槽位、`InputTriggerController` 包装、`insertReference`/`span`、`MenuSurface`/`useAnchoredMaxHeight`、`data-composer-card`、`connection.fetch.register`、模块加载声明等）形态一致——则版本 3 的兼容结论对版本 4 同样成立。清单中可新增：`DSH 4.x | 推断可用 | <核对日期> | 第 2.1 节与 0.3.0-rc.3 一致`。若要写成“实测通过”，仍需按 4.2 第 4 步实窗回归并写日期；同时把 `engines.dsh` 扩到 4.x 并发布新插件版本后才可安装。
-- **示例 2（接口变化）**：若 DSH 4 改了 `InputTriggerController.track` 的参数/名称、overlay 槽位不再叫 `conversation.input.overlay`、`insertReference` 或 `span` 结构变化，或去掉了 `data-composer-card` 标记 → 不能沿用版本 3 的结论；按 4.2 实测适配后，再决定新增“实测通过”或标记“不兼容”。
+- **示例 1（沿用结论）**：若 DSH 4 系列的弹窗接管方式与已实测的 3 系列（例如 `0.3.0-rc.3`）相同——第 2.1 节 9 项接口（`conversation.input.overlay` 槽位、`InputTriggerController` 包装、`insertReference`/`span`、`MenuSurface`/`useAnchoredMaxHeight`、`data-composer-card`、`connection.fetch.register`、模块加载声明等）形态一致——则 3 系列的兼容结论对 4 系列同样成立。清单中可新增：`DSH 4.x | 推断可用 | <核对日期> | 第 2.1 节与 0.3.0-rc.3 一致`。兼容范围随之写为 `engines.dsh: ">=0.3.0-0 <5.0.0-0"`（`0.3.0-0` 起至整个 4 系列，含全部 4.x，即使 4.x 尚未出完）；更新本文档与声明并发布新插件版本后才可安装。若要写成“实测通过”，仍需按 4.2 第 4 步实窗回归并写日期。
+- **示例 2（接口变化）**：若 DSH 4 改了 `InputTriggerController.track` 的参数/名称、overlay 槽位不再叫 `conversation.input.overlay`、`insertReference` 或 `span` 结构变化，或去掉了 `data-composer-card` 标记 → 不能沿用 3 系列的结论。若本版删除旧接口适配、只支持新接口（最小兼容变为 `4.0.0-0`）：从清单移除旧版本条目，只保留新接口范围，范围写 `>=4.0.0-0 <5.0.0-0` 并同步 `engines.dsh`；若仍保留旧接口，则按 4.2 实测适配后保留旧条目并决定新增“实测通过”或“不兼容”。
 
 ## 5. 维护记录
 
 | 日期 | 变更 | 依据 |
 |---|---|---|
 | 2026-12-19 | 初版：登记 `0.3.0-rc.3`（实测通过，2026-12-19）、`0.3.0-rc.2`（实测通过，2026-12-18 及以前）、其他 V0.3.0（推断可用）；补充关键接口点、判定规则、模板与更新流程 | 本地源码；`docs/DETAIL.zh.md`、`docs/DETAIL.en.md`；`docs/@ 引用文件插件冷加载优化实施方案.md`；`dshPop-up npm 发布与更新验收记录.md` |
+| 2026-12-19 | 补充兼容范围规则：下限=清单最小兼容版本；上限=完整覆盖已适配最高主版本系列；当前 3 系列 `engines.dsh: ">=0.3.0-0 <4.0.0-0"`，适配到 4 系列后为 `>=0.3.0-0 <5.0.0-0`（含全部 4.x）；明确接口变更/删除旧接口时的清单处理 | 同次修订：`package.json`、`cordis.patch.yml`、`docs/DETAIL.*`、README、同步操作文档 3.1.1 |
