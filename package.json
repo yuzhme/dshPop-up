@@ -3,6 +3,10 @@
   "version": "0.3.2",
   "description": "Attributed-output @ references for the DeepSeek Harness composer: files, conversations, and plugins.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yuzhme/dshPop-up"
+  },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
