@@ -280,7 +280,10 @@ export class OutputCatalog {
         if (!prev) states.set(key, { ...e, key, delivered: e.kind === 'delivery' || e.delivered === true });
         else {
           prev.timestamp = Math.max(prev.timestamp, e.timestamp);
-          if (prev.deletedAt !== undefined && e.timestamp >= prev.deletedAt) delete prev.deletedAt;
+          if (prev.deletedAt !== undefined && e.timestamp >= prev.deletedAt) {
+            delete prev.deletedAt;
+            prev.delivered = false;
+          }
           if (e.kind === 'delivery' || e.delivered === true) prev.delivered = true;
           prev.kinds = [...new Set([...(prev.kinds ?? [prev.kind]), e.kind])];
           prev.kind = e.kind === 'user' ? 'user' : prev.kind === 'user' ? 'user' : e.kind;

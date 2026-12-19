@@ -362,7 +362,47 @@ test('patch stops only list completed operations, and move records the destinati
     result(2, 'p', 'Patch stopped after 2 of 3 operations.\nCompleted:\nA a.txt\nM new.txt\nFailed:\n- operation 3', { meta: { stopped: true } }),
   ];
   const got = foldSession(header, events).map(e => [e.kind, path.relative(cwd, e.path)].join(':'));
-  assert.deepEqual(got.sort(), ['create:a.txt', 'update:new.txt'].sort());
+  assert.deepEqual(got.sort(), ['create:a.txt', 'delete:old.txt', 'update:new.txt'].sort());
+});
+
+test('renamed workspace deliverables keep their new path without exposing session-only files', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'output-reference-rename-'));
+  try {
+    const otherDir = await fs.mkdtemp(path.join(dir, 'other-workspace-'));
+    const renamed = 'dshPop-up npm 发布与更新验收方案.md';
+    const rename = (seq, id, from, to) => [
+      rawCall(seq, id, 'apply_patch', { input: `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n*** End Patch` }),
+      result(seq + 1, id, `Success. Updated the following files:\nM ${path.join(dir, to)}`),
+    ];
+    for (const name of [renamed, 'shared renamed.md', 'private renamed.md']) await fs.writeFile(path.join(dir, name), 'content');
+    const events = [
+      { seq: 1, time: 1000, type: 'deliverables/presented', data: { turn: 0, files: [{ path: 'shared.md' }] } },
+      ...rename(2, 'p1', 'dshPop-up-npm-release-plan.md', renamed),
+      ...rename(4, 'p2', 'shared.md', 'shared renamed.md'),
+      ...rename(6, 'p3', 'private.md', 'private renamed.md'),
+      { seq: 8, time: 8000, type: 'assistant/message', data: { turn: 1, message: msg('assistant', [{ type: 'text', text: `已交付 [方案](<${path.join(dir, renamed).replaceAll('\\', '/')}>)` }]) } },
+    ];
+    delete events[2].data.turn; // A result can rely on its original tool call for the turn.
+    const records = ['source', 'peer', 'outside'].map(id => ({ header: { id, cwd: id === 'outside' ? otherDir : dir, createdAt: 1 }, live: true, persisted: true }));
+    const cat = new OutputCatalog({ get(name) {
+      if (name === 'workspaceRegistry') return { list: () => [{ id: 'w1', path: dir, sessionIds: ['source', 'peer'] }, { id: 'w2', path: otherDir, sessionIds: ['outside'] }] };
+      if (name === 'sessionQuery') return { listSessions: async () => records, readSession: async id => ({ session: records.find(r => r.header.id === id).header, events: id === 'source' ? events : [] }) };
+    } });
+    const own = (await cat.listForSession('source', undefined, undefined, { part: 'current' })).files;
+    const peer = (await cat.listForSession('peer', undefined, undefined, { part: 'workspace' })).files;
+    const outside = (await cat.listForSession('outside')).files;
+    assert.deepEqual(own.map(f => f.name).sort(), [renamed, 'shared renamed.md', 'private renamed.md'].sort());
+    assert.deepEqual(peer.map(f => f.name).sort(), [renamed, 'shared renamed.md'].sort());
+    const canonical = await fs.realpath(path.join(dir, renamed));
+    for (const items of [own, peer]) {
+      const file = items.find(f => f.name === renamed);
+      assert.equal(file.path, canonical);
+      assert.equal(file.sessionId, 'source');
+    }
+    assert.deepEqual(outside, []);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('submitted plan documents are indexed from exit_plan_mode events as user-facing artifacts', () => {

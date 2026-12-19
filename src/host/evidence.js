@@ -77,9 +77,8 @@ function patchResultEvidence(call, text, stopped, cwd, timestamp) {
     if (!c.path) continue;
     const eff = effects.find(e => e.toPath === c.path || e.fromPath === c.path);
     if (eff?.verb === 'Delete' || c.code === 'D') { out.push({ kind: 'delete', path: c.path, timestamp }); continue; }
-    if (eff?.verb === 'Move' && eff.toPath) {
-      if (eff.fromPath) out.push({ kind: 'delete', path: eff.fromPath, timestamp });
-      out.push({ kind: 'update', path: eff.toPath, timestamp });
+    if (eff?.toPath === c.path && eff.fromPath) {
+      out.push({ kind: 'move', path: c.path, originPath: eff.fromPath, timestamp });
       continue;
     }
     out.push({ kind: (eff?.verb === 'Add' || c.code === 'A') ? 'create' : 'update', path: c.path, timestamp });
@@ -233,7 +232,7 @@ export function foldSession(header, events, opts = {}) {
         const text = contentText(d.message.content);
         const stopped = d.meta?.stopped === true || /^Patch stopped/u.test(text);
         for (const m of patchResultEvidence(call, text, stopped, cwd ?? '', time)) {
-          out.push({ sessionId, seq: ev.seq, ...m, callId });
+          out.push({ sessionId, seq: ev.seq, ...m, callId, turn: d.turn ?? call.turn });
         }
         continue;
       }
@@ -278,7 +277,25 @@ export function foldSession(header, events, opts = {}) {
     const pathNeedle = e.path.replace(/\\/gu, '/').toLowerCase();
     if (pathNeedle && haystack.includes(pathNeedle)) e.delivered = true;
   }
-  return out;
+  // A completed rename keeps the delivery status of the source in this session.
+  // Deleting a file clears that status so a later creation at the same path cannot inherit it.
+  const deliveredPaths = new Set();
+  const keyOf = p => process.platform === 'win32' ? p.toLowerCase() : p;
+  return out.flatMap(e => {
+    if (!e.path || ['user', 'attachment', 'workspace'].includes(e.kind)) return [e];
+    const key = keyOf(e.path);
+    if (e.kind === 'delete') deliveredPaths.delete(key);
+    if (e.kind === 'move') {
+      const source = keyOf(e.originPath);
+      const delivered = deliveredPaths.delete(source) || e.delivered === true;
+      if (delivered) deliveredPaths.add(key);
+      else deliveredPaths.delete(key);
+      if (source === key) return [{ ...e, kind: 'update', delivered }];
+      return [{ ...e, kind: 'delete', path: e.originPath, delivered: false }, { ...e, kind: 'update', delivered }];
+    }
+    if (e.kind === 'delivery' || (e.kind !== 'delete' && e.delivered === true)) deliveredPaths.add(key);
+    return [e];
+  });
 }
 
 export { AI_MUTATION_TOOLS };

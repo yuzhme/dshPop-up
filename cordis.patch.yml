@@ -1,5 +1,5 @@
 # Output-only @ references for DSH. Compatible with all DSH V0.3.0 versions; verified on 0.3.0-rc.2 and 0.3.0-rc.3.
 - insert:
     - id: output-reference
-      name: '@local/dsh-output-reference'
+      name: '@yzen07/dsh-pop-up'
       config: {}

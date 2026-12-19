@@ -54,7 +54,7 @@ try {
   body = body.replaceAll('__OUTPUT_REFERENCE_CSS__', JSON.stringify(css));
   const wrapped = [
     'window.__ModuleLoader__.load({',
-    "  id: '@local/dsh-output-reference',",
+    "  id: '@yzen07/dsh-pop-up',",
     '  factory(require) {',
     '    const module = { exports: {} };',
     '    (function(module, exports) {',

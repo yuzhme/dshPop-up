@@ -349,7 +349,7 @@ test('tabs: conversations exclude subagents and archived rows but include other 
   assert.equal(d.inserted[1].source, 'output-plan');
   assert.match(d.inserted[1].ref, /call_plan/);
   assert.equal(d.inserted[1].label, planRow.name);
-  assert.ok(!c.data.plugins.some(p => p.id === '@local/dsh-output-reference'));
+  assert.ok(!c.data.plugins.some(p => p.id === '@yzen07/dsh-pop-up'));
   assert.equal(c.cache.sessions.sessions.some(s => s.origin === 'subagent'), true, 'filtered at render, not global destructive cache');
   assert.equal(c.cache.sessions.sessions.some(s => s.archived === true), true, 'archived metadata stays available for file source titles');
   };

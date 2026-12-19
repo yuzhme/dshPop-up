@@ -1,9 +1,12 @@
 {
-  "name": "@local/dsh-output-reference",
-  "version": "0.1.1",
-  "private": true,
+  "name": "@yzen07/dsh-pop-up",
+  "version": "0.3.1",
   "description": "Attributed-output @ references for the DeepSeek Harness composer: files, conversations, and plugins.",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "main": "./src/host/index.js",
   "exports": {
@@ -17,7 +20,9 @@
     "src",
     "lib",
     "locale",
-    "docs",
+    "docs/DETAIL.zh.md",
+    "docs/DETAIL.en.md",
+    "docs/screenshots",
     "icon.svg",
     "cordis.patch.yml",
     "README.md"

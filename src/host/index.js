@@ -44,8 +44,8 @@ async function pluginsList(ctx) {
   const seen = new Set();
   for (const b of bundles) {
     if (!b.enabled || !b.rows || b.rows.length === 0 || seen.has(b.name)) continue;
-    if (b.name === '@local/dsh-output-reference') continue;
-    if (!b.rows.some(r => active.has(r.moduleName) && r.moduleName !== '@local/dsh-output-reference')) continue;
+    if (b.name === '@yzen07/dsh-pop-up') continue;
+    if (!b.rows.some(r => active.has(r.moduleName) && r.moduleName !== '@yzen07/dsh-pop-up')) continue;
     if (b.meta?.error) continue;
     const pick = (value) => typeof value === 'string' ? value : (value && (value.zh || value.en) ? (value['zh-CN'] || value.zh || value.en) : undefined);
     const title = pick(b.meta?.title) || b.name;

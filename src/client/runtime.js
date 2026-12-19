@@ -152,7 +152,7 @@ export function apply(ctx) {
   }, 'output-reference active session watcher');
   ctx.effect(() => {
     const style = document.createElement('style');
-    style.dataset.plugin = '@local/dsh-output-reference';
+    style.dataset.plugin = '@yzen07/dsh-pop-up';
     style.textContent = css;
     document.head.appendChild(style);
     return () => { style.remove(); if (retryTimer) { clearTimeout(retryTimer); retryTimer = undefined; } pendingSessionId = undefined; releaseBinding(); };
