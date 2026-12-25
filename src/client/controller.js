@@ -1,6 +1,6 @@
 // A-trigger controller: owns the small UI state machine and talks to the read-only Host catalogue.
 // Kept independent of React so keyboard and insertion rules can be unit tested.
-import { initialPickerState, pickerReduce, filterRows, filterNamed, splitFileSections, activeAt, normalizeKeyword, pathKey } from '../shared/catalog.js';
+import { initialPickerState, pickerReduce, filterRows, filterNamed, splitFileSections, activeAt, normalizeKeyword, pathKey, pluginMention } from '../shared/catalog.js';
 import { buildSessionGroups } from '../shared/session-groups.js';
 import { fetchCatalog, fetchSessions, fetchPlugins } from './api.js';
 
@@ -501,7 +501,7 @@ export class PickerController {
       return { reference: { source: 'reference', ref: mention, label: row.title, appearance: 'session', clipboardText: mention }, span: { start: at.start, end: at.end, draftRev: this.lastDraftRev } };
     }
     const encoded = encodeURIComponent(row.id);
-    return { reference: { source: 'output-plugin', ref: `${encoded}|${encodeURIComponent(row.name)}`, label: row.name, clipboardText: `@${row.name}` }, span: { start: at.start, end: at.end, draftRev: this.lastDraftRev } };
+    return { reference: { source: 'output-plugin', ref: `${encoded}|${encodeURIComponent(row.name)}`, label: row.name, clipboardText: pluginMention(row.id, row.name) }, span: { start: at.start, end: at.end, draftRev: this.lastDraftRev } };
   }
 
   async commitPick(sessionId, row, at) {
@@ -546,7 +546,11 @@ export function decodePluginReference(ref) {
 export function pluginCodecSerialize(ref) {
   const decoded = decodePluginReference(ref);
   if (!decoded) return Promise.reject(new Error('Invalid plugin reference'));
-  return Promise.resolve(`@plugin:${encodeURIComponent(decoded.id)}${decoded.title ? ' ' + decoded.title : ''}`);
+  return Promise.resolve(pluginMention(decoded.id, decoded.title));
+}
+export function pluginCodecClipboardText(ref) {
+  const decoded = decodePluginReference(ref);
+  return decoded ? pluginMention(decoded.id, decoded.title) : ref;
 }
 
 export function decodePlanReference(ref) {
@@ -575,7 +579,7 @@ export function sessionReference(row) {
   return `@[${escapeSessionLabel(row.title)}](dsh-session:${payload})`;
 }
 export function pluginReference(row) {
-  return `@plugin:${encodeURIComponent(row.id)} ${String(row.name ?? '').replace(/\s+/gu, ' ').trim()}`;
+  return pluginMention(row.id, row.name);
 }
 export function fileMentionFromAbsolute(path) {
   // Local files use native @ path syntax, keeping sent-message recognition and tool access aligned.

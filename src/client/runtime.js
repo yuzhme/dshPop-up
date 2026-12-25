@@ -1,5 +1,5 @@
 export const NS = 'dsh-output-reference';
-export const inject = ['slots', 'sessions', 'locale', 'uiSession'];
+export const inject = ['slots', 'sessions', 'locale', 'uiSession', 'inputTriggers'];
 const css = __OUTPUT_REFERENCE_CSS__;
 
 /** Read the active composer input for this session through the native facade. */
@@ -162,8 +162,9 @@ export function apply(ctx) {
     inject: sessionId => { bindSession(sessionId); return { controller }; },
   }, Picker));
   ctx.effect(() => () => { controller.dismissGui(); controller.dispose(); controller.sessionId = undefined; }, 'output-reference controller teardown');
-  // Plugin chips are serialized through this optional source on the shared trigger registry. It does not add
-  // an @ menu source or change native candidates: it only resolves submitted chip payloads.
+  // Plugin chips are serialized through this codec-only source on the shared trigger registry. It does not add
+  // an @ menu source or change native candidates: it only resolves submitted chip payloads. inputTriggers is in
+  // `inject`, so this registration runs after the service is active.
   const triggers = ctx.get('inputTriggers');
   if (triggers?.registerSource) {
     const reg = triggers.registerSource({
@@ -172,7 +173,7 @@ export function apply(ctx) {
       onPick: () => undefined,
       openReference: () => false,
       codec: {
-        clipboardText: ref => decodePluginReference(ref) ? `@plugin:${encodeURIComponent(decodePluginReference(ref).id)}` : ref,
+        clipboardText: ref => pluginCodecClipboardText(ref),
         serialize: ref => pluginCodecSerialize(ref),
       },
     });
@@ -188,6 +189,8 @@ export function apply(ctx) {
       },
     });
     ctx.effect(() => planReg, 'output-reference plan chip codec');
+  } else {
+    console.warn('[output-reference] inputTriggers service is unavailable; plugin/plan reference codecs were not registered');
   }
 }
 

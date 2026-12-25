@@ -1,4 +1,4 @@
-# Output-only @ references for DSH. Compatible with DSH 0.3.0-0 through the whole 3 series (<4.0.0-0); verified on 0.3.0-rc.2 and 0.3.0-rc.3; other versions inferred while the popup/overlay interface is unchanged.
+# Output-only @ references for DSH. Compatible with DSH 0.3.0-0 through the whole 3 series (<4.0.0-0); verified on 0.3.0-rc.2 and 0.3.0-rc.3; other versions inferred while the popup/overlay interface is unchanged. Plugin references use the native dsh-plugin mention syntax.
 - insert:
     - id: output-reference
       name: '@yzen07/dsh-pop-up'

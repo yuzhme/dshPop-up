@@ -14,7 +14,7 @@ const css = await readFile(path.join(root, 'src/client/Picker.css'), 'utf8');
 await writeFile(temporary, [
   'import React from "react";',
   'import { Picker } from "../src/client/Picker.jsx";',
-  'import { PickerController, decodePluginReference, pluginCodecSerialize, decodePlanReference, planCodecSerialize } from "../src/client/controller.js";',
+  'import { PickerController, decodePluginReference, pluginCodecSerialize, pluginCodecClipboardText, decodePlanReference, planCodecSerialize } from "../src/client/controller.js";',
   'import * as api from "../src/client/api.js";',
   'import { guardNativeAt } from "../src/client/native-at-bridge.js";',
   await import('node:fs/promises').then(m => m.readFile(path.join(root, 'src/client/runtime.js'), 'utf8')),

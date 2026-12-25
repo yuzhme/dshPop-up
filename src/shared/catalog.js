@@ -239,14 +239,19 @@ function BufferLikeBase64Url(text) {
   return b64.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
 }
 
-/** Stable, readable plugin reference token. A package spec is percent-encoded so it stays one token. */
+/** Native DSH plugin mention: @[label](dsh-plugin:<package>). */
 export function pluginMention(moduleName, title) {
-  return `@plugin:${encodeURIComponent(moduleName)} ${String(title ?? '').replace(/\s+/gu, ' ').trim()}`;
+  const packageName = String(moduleName ?? '');
+  const label = String(title ?? '').replace(/\s+/gu, ' ').trim() || packageName;
+  const safe = label.replace(/[\\\]]/gu, m => `\\${m}`);
+  return `@[${safe}](dsh-plugin:${packageName})`;
 }
 export function parsePluginMention(ref) {
-  const m = /^@plugin:([^\s]+)(?: (.*))?$/u.exec(ref);
-  if (!m) return undefined;
-  try { return { moduleName: decodeURIComponent(m[1]), title: m[2] || '' }; } catch { return undefined; }
+  const native = /^@\[((?:\\.|[^\\\]])*)\]\(dsh-plugin:([^\s)]+)\)$/u.exec(ref);
+  if (native) return { moduleName: native[2], title: native[1].replace(/\\(.)/gu, '$1') };
+  const legacy = /^@plugin:([^\s]+)(?: (.*))?$/u.exec(ref);
+  if (!legacy) return undefined;
+  try { return { moduleName: decodeURIComponent(legacy[1]), title: legacy[2] || '' }; } catch { return undefined; }
 }
 
 /** Restrict rendered rows: never mount thousands of options at once; filtering still examines every row. */
