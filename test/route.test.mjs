@@ -22,7 +22,11 @@ test('catalog route exposes current/workspace parts, legacy full, and invalid-pa
     const ctx = {
       get(name) {
         if (name === 'connection') return { fetch: { register: r => { route = r; return () => {}; } } };
-        if (name === 'workspaceRegistry') return { list: () => [{ id: 'w1', path: dir, sessionIds: ['s1', 's2'] }], archivedSessionIds: [] };
+        if (name === 'workspaceRegistry') return {
+          list: () => [{ id: 'w1', defaultEnvironmentId: 'env1', sessionIds: ['s1', 's2'] }],
+          environments: { mainDirectory: id => { assert.equal(id, 'env1'); return dir; } },
+          archivedSessionIds: [],
+        };
         if (name === 'sessionQuery') return { listSessions: async () => records, readSession: async id => ({ session: { id, cwd: dir, createdAt: 1 }, events: byId[id] }) };
         return undefined;
       },
@@ -36,7 +40,9 @@ test('catalog route exposes current/workspace parts, legacy full, and invalid-pa
     const full = await call('session=s1');
     assert.equal(current.status, 200);
     assert.equal(current.body.part, 'current');
+    assert.equal(current.body.scope.workspacePath, dir);
     assert.deepEqual(current.body.files.map(f => f.name), ['cur.md']);
+    assert.equal(current.body.files[0].displayPath, 'docs/cur.md');
     assert.deepEqual(workspace.body.files.map(f => f.name), ['other.md']);
     assert.equal(full.body.part, undefined);
     assert.deepEqual(full.body.files.map(f => f.name).sort(), ['cur.md', 'other.md']);
@@ -54,10 +60,10 @@ test('sessions route returns all ordinary visible workspaces with metadata and k
   const ctx = {
     get(name) {
       if (name === 'connection') return { fetch: { register: r => { route = r; return () => {}; } } };
-      if (name === 'workspaceRegistry') return { list: () => [
-        { id: 'w1', title: 'Create', path: 'C:/w', sessionIds: ['s1', 's2', 's3', 's4'] },
-        { id: 'w3', title: 'Empty workspace', path: 'C:/empty', sessionIds: [] },
-        { id: 'w2', title: 'siyuannote', path: 'C:/other', sessionIds: ['s5'] },
+      if (name === 'workspaceRegistry') return { environments: { mainDirectory: id => ({ env1: 'C:/w', env2: 'C:/other-root', env3: 'C:/empty' })[id] }, list: () => [
+        { id: 'w1', title: 'Create', defaultEnvironmentId: 'env1', sessionIds: ['s1', 's2', 's3', 's4'] },
+        { id: 'w3', title: 'Empty workspace', defaultEnvironmentId: 'env3', sessionIds: [] },
+        { id: 'w2', title: 'siyuannote', defaultEnvironmentId: 'env2', get path() { throw new Error('legacy Workspace.path must not be read'); }, sessionIds: ['s5'] },
       ], archivedSessionIds: ['s2'] };
       if (name === 'sessionQuery') return {
         listSessions: async () => records,
@@ -78,10 +84,12 @@ test('sessions route returns all ordinary visible workspaces with metadata and k
   assert.equal(scoped.body.sessions[1].archived, true);
   assert.equal(scoped.body.sessions[1].title, 'Title s2');
   assert.equal(scoped.body.sessions[2].workspaceId, 'w2');
+  assert.equal(scoped.body.sessions[2].workspacePath, 'C:/other-root');
+  assert.equal(scoped.body.sessions[2].cwd, 'C:/other');
   assert.equal(scoped.body.sessions[2].title, 'Title s5');
   assert.deepEqual(scoped.body.workspaces, [
     { id: 'w1', title: 'Create', path: 'C:/w' },
-    { id: 'w2', title: 'siyuannote', path: 'C:/other' },
+    { id: 'w2', title: 'siyuannote', path: 'C:/other-root' },
   ], 'only workspaces with eligible conversations are described, in registry order');
   assert.deepEqual(titleReads, ['s1', 's2', 's5'], 'every returned ordinary conversation gets its title snapshot');
   const legacy = await call('');
@@ -99,10 +107,10 @@ test('cross-workspace conversation listing still enforces session visibility and
   const ctx = {
     get(name) {
       if (name === 'connection') return { fetch: { register: r => { route = r; return () => {}; } } };
-      if (name === 'workspaceRegistry') return { list: () => [
-        { id: 'w1', title: 'Create', path: 'C:/w', sessionIds: ['s1'] },
-        { id: 'w2', title: 'Denied', path: 'C:/hidden', sessionIds: ['s2', 's3'] },
-        { id: 'w3', title: 'Empty', path: 'C:/empty', sessionIds: ['s4'] },
+      if (name === 'workspaceRegistry') return { environments: { mainDirectory: id => ({ env1: 'C:/w', env2: 'C:/hidden', env3: 'C:/empty' })[id] }, list: () => [
+        { id: 'w1', title: 'Create', defaultEnvironmentId: 'env1', sessionIds: ['s1'] },
+        { id: 'w2', title: 'Denied', defaultEnvironmentId: 'env2', sessionIds: ['s2', 's3'] },
+        { id: 'w3', title: 'Empty', defaultEnvironmentId: 'env3', sessionIds: ['s4'] },
       ], archivedSessionIds: [] };
       if (name === 'remoteAccess') return { allows: ({ id }) => id !== 's2' && id !== 's4' };
       if (name === 'sessionQuery') return {

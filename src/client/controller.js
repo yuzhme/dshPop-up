@@ -523,7 +523,13 @@ export class PickerController {
     finally { this.picking = false; }
     if (!this.isOpenFor(sessionId) || generation !== this.generation || this.state.tab !== tab || (scope || this.data.scope) && !sameScope(scope, this.data.scope) || this.activeAt?.start !== at.start || this.lastDraft.slice(at.start, at.end) !== '@' + at.query || this.lastDraftRev !== payload.span.draftRev || this.sessionId !== sessionId) { this.picking = false; this.notify(); return false; }
     if (!this.rowsFor().some(r => logicalKey(tab, r) === key && r.missing !== true)) { this.picking = false; this.notify(); return false; }
-    if (!exists) { if (row.missing !== true) row.missing = true; this.fail('missing'); return false; }
+    if (!exists) {
+      // Visible rows are merged copies; persist the result on the backing entries.
+      const markMissing = files => files?.map(file => file.key === row.key ? { ...file, missing: true } : file);
+      this.data = { ...this.data, files: markMissing(this.data.files), currentFiles: markMissing(this.data.currentFiles), workspaceFiles: markMissing(this.data.workspaceFiles) };
+      this.fail('missing');
+      return false;
+    }
     let accepted = false;
     try { accepted = this.insertReference(sessionId, payload.reference, payload.span) === true; } catch (error) { console.error('[output-reference] insertion failed', error); }
     if (!accepted) { this.fail('draft-changed'); return false; }

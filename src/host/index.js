@@ -1,5 +1,5 @@
 // Host half: read-only output catalogue over the authenticated Connection API.
-import { OutputCatalog } from './catalog.js';
+import { OutputCatalog, workspacePath } from './catalog.js';
 
 export const name = 'dsh-output-reference';
 export const inject = ['connection', 'sessionQuery'];
@@ -24,7 +24,7 @@ function workspaceList(ctx, sessions) {
   const registry = ctx.get('workspaceRegistry');
   return (registry?.list?.() ?? [])
     .filter(w => used.has(w.id))
-    .map(w => ({ id: w.id, title: typeof w.title === 'string' ? w.title : '', path: typeof w.path === 'string' ? w.path : '' }));
+    .map(w => ({ id: w.id, title: typeof w.title === 'string' ? w.title : '', path: workspacePath(registry, w) ?? '' }));
 }
 
 async function pluginsList(ctx) {

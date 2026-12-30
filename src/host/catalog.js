@@ -6,6 +6,10 @@ import { foldSession } from './evidence.js';
 import { withoutPluginImplementation } from './user-files.js';
 import { BoundedScheduler } from './limiter.js';
 
+export function workspacePath(registry, workspace) {
+  if (workspace?.defaultEnvironmentId) return registry.environments?.mainDirectory?.(workspace.defaultEnvironmentId);
+}
+
 /**
  * Convert evidence into per-file records with provenance. Events are folded in order;
  * later deletes of a path remove its earlier AI/user records, and later successful writes restore it.
@@ -35,8 +39,9 @@ export class OutputCatalog {
     const wsBySession = new Map();
     if (workspaces?.list) {
       for (const w of workspaces.list()) {
+        const descriptor = { id: w.id, path: workspacePath(workspaces, w) };
         for (const id of w.sessionIds ?? []) {
-          if (!wsBySession.has(id)) wsBySession.set(id, { id: w.id, path: w.path });
+          if (!wsBySession.has(id)) wsBySession.set(id, descriptor);
         }
       }
     }
@@ -175,7 +180,7 @@ export class OutputCatalog {
   async workspaceInfo(workspaceId, sessions) {
     const reg = this.ctx.get('workspaceRegistry');
     const w = reg?.list?.().find(w => w.id === workspaceId);
-    return { id: workspaceId, path: w?.path ?? sessions.find(s => s.workspaceId === workspaceId)?.workspacePath };
+    return { id: workspaceId, path: workspacePath(reg, w) ?? sessions.find(s => s.workspaceId === workspaceId)?.workspacePath };
   }
 
   /** Check whether a conversation belongs to this workspace. */

@@ -264,6 +264,44 @@ test('validation gates insert; after it resolves true the atomic pick is sent', 
   assert.equal(inserted[1].label, 'report.md');
 });
 
+test('a listed file that disappears before selection is marked missing and never inserted', async () => {
+  let inserted = 0;
+  const c = new PickerController({
+    transport: transport([file('report.md', 'ai')]),
+    validate: async () => false,
+    insertReference: () => { inserted++; return true; },
+  });
+  c.track({ sessionId: 's1', draft: '@rep', caret: 4, rev: 3 });
+  await tick();
+  const row = c.rowsFor()[0];
+  assert.equal(await c.commitPick('s1', row, c.activeAt), false);
+  assert.equal(c.rowsFor()[0].missing, true);
+  assert.equal(c.getSnapshot().notice, 'missing');
+  assert.equal(c.pickGui('s1', 'file', 0), false);
+  assert.equal(inserted, 0);
+});
+
+test('a transient validation failure or timeout still inserts the reference and never marks the row missing', async () => {
+  for (const probe of [
+    async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); },
+    async () => { throw new Error('transient RPC failure'); },
+  ]) {
+    let inserted = 0;
+    const c = new PickerController({
+      transport: transport([file('report.md', 'ai')]),
+      validate: probe,
+      insertReference: () => { inserted++; return true; },
+    });
+    c.track({ sessionId: 's1', draft: '@rep', caret: 4, rev: 1 });
+    await tick();
+    const row = c.rowsFor()[0];
+    assert.equal(await c.commitPick('s1', row, c.activeAt), true);
+    assert.equal(inserted, 1);
+    assert.equal(c.rowsFor()[0].missing, false);
+    assert.equal(c.getSnapshot().notice, undefined);
+  }
+});
+
 test('tabs: conversations exclude subagents and archived rows but include other workspaces; plugin query only name/description; ctrl keys select', async () => {
   const sessions = [
     { id: 's1', title: 'Alpha workspace chat', workspaceId: 'w1', live: true, updatedAt: 3 },

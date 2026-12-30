@@ -87,9 +87,10 @@ export function apply(ctx) {
     validate: async (sessionId, tab, row, signal) => {
       if (tab !== 'file') return true;
       if (row.kind === 'plan') return true;
-      const stat = ctx.get('remote')?.workspaceFiles?.stat;
-      if (typeof stat !== 'function') return true;
-      const r = await stat(sessionId, row.path, signal);
+      // Direct, optional service lookup avoids the Remote carrier's guarded property access.
+      const files = ctx.get('remote:workspaceFiles');
+      if (typeof files?.stat !== 'function') return true;
+      const r = await files.stat(sessionId, { path: row.path }, signal);
       return !(r && r.ok === false && r.error?.code === 'workspace-file/not-found');
     },
     insertReference: (sessionId, insert, span) => {

@@ -1,6 +1,6 @@
 {
   "name": "@yzen07/dsh-pop-up",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Attributed-output @ references for the DeepSeek Harness composer: files, conversations, and plugins.",
   "license": "MIT",
   "repository": {
@@ -29,7 +29,8 @@
     "docs/screenshots",
     "icon.svg",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "DSH 更新后兼容性检查与修复手册.md"
   ],
   "dsh": {
     "bundle": {
@@ -47,7 +48,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.3.0-0 <4.0.0-0"
+    "dsh": ">=0.4.0-rc.1 <0.5.0-0"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
