@@ -14,7 +14,7 @@ const result = (seq, id, text, opts = {}) => ({ seq, time: seq * 1000, type: 'to
 const header = { id: 's1', cwd, createdAt: 1 };
 
 test('evidence includes only successful mutations, preserves order, ignores reads/failures, captures presented files', async () => {
-  const events = [
+      const events = [
     rawCall(1, 'c1', 'write', { file_path: 'out/123-new.ts', content: 'x' }), result(2, 'c1', 'Created file', { meta: { path: cwd + '\\out\\123-new.ts', operation: 'create' } }),
     rawCall(3, 'c2', 'read', { file_path: 'README.md' }), result(4, 'c2', 'read content'),
     rawCall(5, 'c3', 'write', { file_path: 'out/failed.md' }), result(6, 'c3', 'EACCES', { error: true, meta: { path: cwd + '\\out\\failed.md' } }),
@@ -148,7 +148,7 @@ test('cross-session workspace files require explicit delivery and later edits ke
     assert.ok(!full.files.some(f => f.name === 'scratch.js' || f.name === 'plan.md'));
     assert.ok(full.files.some(f => f.name === 'delivered.md'));
     const own = await cat.listForSession('s2', undefined, undefined, { part: 'current' });
-    assert.deepEqual(own.files.map(f => f.name).sort(), ['delivered.md', 'plan.md', 'scratch.js']);
+    assert.deepEqual(own.files.map(f => f.name).sort(), ['delivered.md']);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -296,7 +296,7 @@ test('session metadata can skip titles, reuse a preloaded list, and reuse warm e
   }
 });
 
-test('failed writes (isError or error property) never count; private ledger contains no unrelated project files', async () => {
+test('undelivered writes, shell candidates and failed writes never enter the picker', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'output-reference-host-'));
   try {
     await fs.mkdir(path.join(dir, 'src'), { recursive: true });
@@ -335,13 +335,7 @@ test('failed writes (isError or error property) never count; private ledger cont
       },
     };
     const archive = await new OutputCatalog(ctx).listForSession('s1');
-    const names = archive.files.map(f => f.name).sort();
-    // The snapshot is joined only because this turn ran a successful assistant-authored shell tool.
-    assert.deepEqual(names, ['123-created.md', '123-edit.md', '123-shell.json', 'spaced name.ts']);
-    assert.ok(!names.includes('deleted.md'));
-    assert.ok(!names.includes('existing.ts'));
-    const created = archive.files.find(f => f.name === '123-created.md');
-    assert.equal(created.origin, 'ai');
+    assert.deepEqual(archive.files, []);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -353,6 +347,35 @@ test('user path and attachments are recorded; other sessions user files are not 
   ];
   const folded = foldSession({ id: 's1', cwd, createdAt: 1 }, ev, { resolveAttachment: (id, name) => path.join(cwd, 'attachments', name) });
   assert.deepEqual(folded.map(x => [x.kind, x.path]), [['attachment', path.join(cwd, 'attachments', 'sent.md')], ['user', cwd + '\\out\\my report.md']]);
+});
+
+test('sent files appear only in their own session; saved attachments are not listed in either section', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'output-reference-user-materials-'));
+  try {
+    await fs.mkdir(path.join(dir, 'out'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'attachments'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'out', 'my report.md'), 'x');
+    await fs.writeFile(path.join(dir, 'attachments', 'sent.md'), 'x');
+    const events = [{ seq: 1, time: 10, type: 'user/message', data: msg('user', [
+      { type: 'text', text: '见 [报告](<out/my report.md>)' },
+      { type: 'file', attachment: { attachmentId: 'sha256:' + 'a'.repeat(64), name: 'sent.md', bytes: 3 } },
+    ]) }];
+    const records = ['s1', 's2'].map(id => ({ header: { id, cwd: dir, createdAt: 1 }, live: true, persisted: true }));
+    const ctx = { get(name) {
+      if (name === 'sessionQuery') return { listSessions: async () => records, readSession: async id => ({ session: records.find(r => r.header.id === id).header, events: id === 's1' ? events : [] }) };
+      if (name === 'workspaceRegistry') return { list: () => [{ id: 'w1', path: dir, sessionIds: ['s1', 's2'] }], archivedSessionIds: [] };
+      if (name === 'attachments') return { fileHostPath: ({ attachmentId, name }) => attachmentId === 'sha256:' + 'a'.repeat(64) && name === 'sent.md' ? path.join(dir, 'attachments', 'sent.md') : undefined };
+    } };
+    const cat = new OutputCatalog(ctx);
+    const own = await cat.listForSession('s1', undefined, undefined, { part: 'current' });
+    const peerCurrent = await cat.listForSession('s2', undefined, undefined, { part: 'current' });
+    const peerWorkspace = await cat.listForSession('s2', undefined, undefined, { part: 'workspace' });
+    assert.deepEqual(own.files.map(x => [x.name, x.origin]), [['my report.md', 'user']]);
+    assert.deepEqual(peerCurrent.files, []);
+    assert.deepEqual(peerWorkspace.files, []);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('patch stops only list completed operations, and move records the destination', () => {
@@ -391,7 +414,7 @@ test('renamed workspace deliverables keep their new path without exposing sessio
     const own = (await cat.listForSession('source', undefined, undefined, { part: 'current' })).files;
     const peer = (await cat.listForSession('peer', undefined, undefined, { part: 'workspace' })).files;
     const outside = (await cat.listForSession('outside')).files;
-    assert.deepEqual(own.map(f => f.name).sort(), [renamed, 'shared renamed.md', 'private renamed.md'].sort());
+    assert.deepEqual(own.map(f => f.name).sort(), [renamed, 'shared renamed.md'].sort());
     assert.deepEqual(peer.map(f => f.name).sort(), [renamed, 'shared renamed.md'].sort());
     const canonical = await fs.realpath(path.join(dir, renamed));
     for (const items of [own, peer]) {
@@ -429,4 +452,106 @@ test('direct exit_plan_mode tool calls are indexed too', () => {
   assert.equal(got.length, 1);
   assert.equal(got[0].name, '直接提交的计划');
   assert.equal(got[0].planCallId, 'direct-plan');
+});
+
+test('both file sections admit explicit delivery only, regardless of staging location or file names', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'output-reference-delivery-policy-'));
+  try {
+    const peerDir = await fs.mkdtemp(path.join(dir, 'other-workspace-'));
+    const write = (seq, id, name, cwd = dir) => [
+      rawCall(seq, id, 'write', { file_path: name }),
+      result(seq + 1, id, 'Created', { meta: { path: path.join(cwd, name), operation: 'create' } }),
+    ];
+    const presentAt = (turn, names) => ({ seq: 100 + turn, time: 100000 + turn, type: 'deliverables/presented', data: { turn, files: names.map(path => ({ path })) } });
+    const delivered = ['deliverables/Report', 'deliverables/source.ts', 'output/photo'];
+    const processFiles = [
+      'es_py_doc/parts2/part_01_restapi_intro.md', 'es_py_doc/apply_rewrite2.py',
+      'deliverables/draft.md', 'output/archive.db', 'notes/helper.ts', 'keep.md',
+    ];
+    for (const name of [...delivered, ...processFiles])
+      await fs.mkdir(path.dirname(path.join(dir, name)), { recursive: true }), await fs.writeFile(path.join(dir, name), 'x');
+    await fs.mkdir(path.join(dir, 'output'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'output', 'plainfilename'), 'x');
+    await fs.writeFile(path.join(dir, 'output', 'after-delivery.ts'), 'x');
+    await fs.writeFile(path.join(dir, 'deliverables', 'nested.md'), 'x');
+    await fs.writeFile(path.join(peerDir, 'unrelated.md'), 'x');
+    // Explicit presentation is authoritative even when the same final reply mentions helper paths.
+    const events = [
+      ...processFiles.flatMap((name, i) => write(1 + i * 2, 'w' + i, name)),
+      ...write(14, 'late-rewrite', processFiles[1]),
+      ...delivered.flatMap((name, i) => write(21 + i * 2, 'd' + i, name)),
+      presentAt(1, delivered),
+      { seq: 40, time: 40000, type: 'assistant/message', data: { turn: 1, step: 2, message: msg('assistant', [{ type: 'text', text: `最终稿见 ${path.join(dir, 'deliverables/Report')}；过程脚本在 ${path.join(dir, 'es_py_doc/apply_rewrite2.py')}。` }]) } },
+      // A later edit to a delivered file keeps its delivery status.
+      ...write(41, 'later', delivered[2]),
+      ...write(45, 'after-explicit', 'output/after-delivery.ts'),
+      // Nested tool success must be verified even when delivery is recorded by an event.
+      rawCall(69, 'root', 'run_code', { code: '...' }),
+      rawCall(150, 'nested-write', 'write', { file_path: 'deliverables/nested.md' }),
+      result(151, 'nested-write', 'Created', { meta: { path: path.join(dir, 'deliverables', 'nested.md'), operation: 'create' } }),
+      { seq: 70, time: 70000, type: 'tool/ptc-dispatch-start', data: { rootCallId: 'root', subCallId: 'root:ptc:1', name: 'present' } },
+      { seq: 71, time: 71000, type: 'tool/ptc-dispatch', data: { rootCallId: 'root', subCallId: 'root:ptc:1', name: 'present', arguments: { files: [{ path: 'deliverables/nested.md' }] }, isError: false, content: [{ type: 'text', text: 'Presented' }] } },
+      { seq: 72, time: 72000, type: 'tool/ptc-dispatch-start', data: { rootCallId: 'root', subCallId: 'root:ptc:2', name: 'present' } },
+      { seq: 73, time: 73000, type: 'tool/ptc-dispatch', data: { rootCallId: 'root', subCallId: 'root:ptc:2', name: 'present', arguments: { files: [{ path: processFiles[0] }] }, isError: true, error: { code: 'failed' }, content: [{ type: 'text', text: 'failed' }] } },
+      // A file with no presentation is not renewed by a later plain write.
+      ...processFiles.slice(0, 2).flatMap((name, i) => write(47 + i * 2, 'rewrite-' + i, name)),
+      rawCall(51, 'moved', 'apply_patch', { input: `*** Begin Patch\n*** Update File: ${delivered[1]}\n*** Move to: output/plainfilename\n*** End Patch` }),
+      result(157, 'moved', 'Success. Updated the following files:\nM output/plainfilename'),
+      ...write(90, 'failed', 'deliverables/failed.md'),
+      result(91, 'failed', 'failed', { error: true, meta: { path: path.join(dir, 'deliverables/failed.md') } }),
+      ...write(92, 'deliver-helpers', processFiles[0]), result(93, 'deliver-helpers', ''),
+      // A final reply can explicitly deliver a written file, but never overrides an explicit channel.
+      ...write(104, 'final', 'keep.md').map(e => ({ ...e, data: { ...e.data, turn: 5 } })),
+      { seq: 110, time: 110000, type: 'assistant/message', data: { turn: 5, step: 2, message: msg('assistant', [{ type: 'text', text: `已交付 [${path.join(dir, 'keep.md')}]` }]) } },
+      { seq: 111, time: 110001, type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } },
+      { seq: 112, time: 112000, type: 'deliverables/presented', data: { turn: 6, files: [] } },
+      { seq: 113, time: 113000, type: 'assistant/message', data: { turn: 6, step: 2, message: msg('assistant', [{ type: 'text', text: path.join(dir, 'keep.md') }]) } },
+      // An explicit delivery in one turn is not a standing delivery of unrelated paths.
+    ];
+    const outsideEvents = [...write(80, 'outside', 'unrelated.md', peerDir), presentAt(8, ['unrelated.md'])];
+    const named = ['current', 'peer', 'outside'].map(id => ({ header: { id, cwd: id === 'outside' ? peerDir : dir, createdAt: 1 }, live: true, persisted: true }));
+    const cat = new OutputCatalog({ get(name) {
+      if (name === 'workspaceRegistry') return { list: () => [{ id: 'w1', path: dir, sessionIds: ['current', 'peer'] }, { id: 'w2', path: peerDir, sessionIds: ['outside'] }] };
+      if (name === 'sessionQuery') return { listSessions: async () => named, readSession: async id => ({ session: named.find(r => r.header.id === id).header, events: id === 'outside' ? outsideEvents : events }) };
+    } });
+    const current = await cat.listForSession('current', undefined, undefined, { part: 'current' });
+    const peer = await cat.listForSession('peer', undefined, undefined, { part: 'workspace' });
+    const shared = await cat.listForSession('current', undefined, undefined, { part: 'workspace' });
+    const expected = ['deliverables/Report', 'deliverables/nested.md', 'output/plainfilename', 'output/photo', 'keep.md'];
+    for (const result of [current, peer, shared]) {
+      assert.deepEqual(result.files.map(x => x.displayPath).sort(), [
+        ...expected,
+      ].sort());
+      assert.ok(result.files.every(f => f.origin === 'ai' && f.delivered === true));
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the native present call delivers selected files without a separate presentation event', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'output-reference-native-present-'));
+  try {
+    const files = ['draft/input.md', 'draft/helper.py', 'deliverables/Report', 'deliverables/design.zip', 'keep.md'];
+    await fs.mkdir(path.join(dir, 'draft'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'deliverables'), { recursive: true });
+    for (const name of files) await fs.writeFile(path.join(dir, name), 'x');
+    const events = files.flatMap((name, i) => [
+      rawCall(1 + i * 3, 'write-' + i, 'write', { file_path: name }),
+      result(2 + i * 3, 'write-' + i, 'Created', { meta: { path: path.join(dir, name), operation: 'create' } }),
+    ]);
+    events.push(
+      rawCall(31, 'deliver', 'present', { files: [{ path: 'deliverables/Report' }, { path: 'deliverables/design.zip' }], text: path.join(dir, 'draft/helper.py') }),
+      result(32, 'deliver', '{"ok":true}'),
+      result(33, 'missing-present', 'invalid', { error: true, meta: { path: path.join(dir, 'keep.md') } }),
+    );
+    const header = { id: 's1', cwd: dir, createdAt: 1 };
+    const eventsWithFailure = [rawCall(34, 'missing-present', 'present', { files: [{ path: 'keep.md' }] }), ...events];
+    const got = await new OutputCatalog({ get(name) {
+      if (name === 'sessionQuery') return { listSessions: async () => [{ header, live: true, persisted: true }], readSession: async () => ({ session: header, events: eventsWithFailure }) };
+    } }).listForSession('s1');
+    assert.deepEqual(got.files.map(f => f.displayPath).sort(), ['deliverables/Report', 'deliverables/design.zip']);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

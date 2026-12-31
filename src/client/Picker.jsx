@@ -153,7 +153,7 @@ export function Picker(props) {
         : (en ? 'Try another plugin name or description.' : '试试其他插件名称或简介关键词。');
     content = h('div', { className: 'or-empty', role: 'status' },
       h('div', { className: 'or-empty-title' }, hasFilters ? (en ? `No ${tab === 'file' ? 'files' : tab === 'session' ? 'conversations' : 'plugins'} match “${query}”` : (tab === 'file' ? `没有文件名包含“${query}”的文件` : tab === 'session' ? `没有匹配“${query}”的对话` : `没有匹配“${query}”的插件`)) : tab === 'file' ? (en ? 'No attributed outputs yet' : '还没有可引用的产出文件') : tab === 'session' ? (en ? 'No conversations available to reference yet' : '还没有可引用的对话') : (en ? 'No plugins with display metadata' : '当前没有可引用的已启用插件')),
-      h('div', { className: 'or-empty-hint' }, hasFilters ? filterHint : tab === 'file' ? (en ? 'Files the assistant produces here or you send here will appear automatically.' : '在这里生成 AI 文件或发送文件后，会自动出现在这里。') : tab === 'session' ? (en ? 'Conversations from every workspace will appear here.' : '其他工作区的对话也会出现在这里。') : ''));
+      h('div', { className: 'or-empty-hint' }, hasFilters ? filterHint : tab === 'file' ? (en ? 'Delivered files and files you send in this conversation appear here.' : '本会话中明确交付的文件和你发送的文件会出现在这里。') : tab === 'session' ? (en ? 'Conversations from every workspace will appear here.' : '其他工作区的对话也会出现在这里。') : ''));
   } else if (tab === 'file') {
     const makeRow = (r, i) => {
       const selected = i === active;
@@ -179,8 +179,8 @@ export function Picker(props) {
     const first = en ? 'Current session files' : '当前会话文件';
     const second = en ? 'Workspace files' : '当前工作区文件';
     content = h(React.Fragment, null,
-      renderSection(first, sessionRows, 0, en ? 'No session files yet' : '本会话暂无产出文件', en ? 'AI outputs and files you send in this conversation appear here.' : '这里只显示本会话中 AI 生成的文件和你发出的文件。', currentStatus === 'loading' || currentStatus === 'idle', currentStatus === 'failed'),
-      renderSection(second, workspaceRows, sessionRows.length, en ? 'No workspace files yet' : '工作区暂无其他产出文件', en ? 'AI outputs from other conversations in this workspace appear here.' : '这里显示当前工作区其他对话中 AI 生成的产出文件。', workspaceStatus === 'loading' || workspaceStatus === 'idle', workspaceStatus === 'failed'));
+      renderSection(first, sessionRows, 0, en ? 'No delivered files yet' : '暂无可交付的文件', en ? 'Delivered files and files you send in this conversation appear here.' : '这里只显示本会话中明确交付的文件和你发送的文件。', currentStatus === 'loading' || currentStatus === 'idle', currentStatus === 'failed'),
+      renderSection(second, workspaceRows, sessionRows.length, en ? 'No workspace files yet' : '工作区暂无其他交付文件', en ? 'Files explicitly delivered by other conversations in this workspace appear here.' : '这里只显示当前工作区其他对话中明确交付的文件。', workspaceStatus === 'loading' || workspaceStatus === 'idle', workspaceStatus === 'failed'));
   } else if (tab === 'session') {
     const makeSessionRow = (r, i) => {
       const selected = i === active;
@@ -234,7 +234,7 @@ export function Picker(props) {
     errorText ? h('div', { className: 'or-error', role: 'alert' }, errorText === 'session-not-visible' ? (en ? 'This conversation is no longer available. Close and reopen the menu.' : '当前对话不可用了，请关闭菜单后重试。') : (en ? 'Could not load references. Try closing and reopening the menu.' : '读取引用失败，请关闭菜单后重试。')) : null,
     state.notice ? h('div', { className: 'or-error', role: 'alert' }, en ? { missing: 'That file is no longer available.', 'draft-changed': 'The draft changed before insertion; try again.', invalid: 'This file name contains characters that cannot be referenced.', 'invalid-name': 'This file name contains characters that cannot be referenced.', unavailable: 'Reference insertion is unavailable in this composer.' }[state.notice] ?? state.notice : { missing: '该文件已不存在，未插入引用。', 'draft-changed': '草稿已变化，未插入引用；请重试。', invalid: '该文件名包含无法引用的字符。', 'invalid-name': '该文件名包含无法引用的字符。', unavailable: '当前输入框暂不支持插入引用。' }[state.notice] ?? state.notice) : null,
     h('div', { className: 'or-foot' }, h('span', { className: 'or-foot-keys' }, en ? '↑↓ Select  ·  Tab Insert  ·  ←→ Switch  ·  Esc Close' : '↑↓ 选择  ·  Tab 插入  ·  ←→ 切换  ·  Esc 关闭'),
-      footer ? h('span', { className: 'or-foot-note' }, footer) : h('span', { className: 'or-foot-note', 'data-status': data.loading ? 'loading' : (data.filesUpdated ? 'fresh' : 'ready') }, data.loading ? (en ? 'Refreshing…' : '刷新中…') : (en ? 'Only attributed files' : '仅显示有来源的产出')))), document.body));
+      footer ? h('span', { className: 'or-foot-note' }, footer) : h('span', { className: 'or-foot-note', 'data-status': data.loading ? 'loading' : (data.filesUpdated ? 'fresh' : 'ready') }, data.loading ? (en ? 'Refreshing…' : '刷新中…') : (en ? 'Delivered files; sent attachments are hidden' : '仅显示明确交付的文件，不显示发送的附件')))), document.body));
 }
 
 export { TABS };

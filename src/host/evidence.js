@@ -86,6 +86,21 @@ function patchResultEvidence(call, text, stopped, cwd, timestamp) {
   return out;
 }
 
+/** Read explicit file arguments only. Never treat filenames quoted in prose as deliverables. */
+function explicitFilePaths(raw) {
+  const files = Array.isArray(raw) ? raw : (typeof raw?.path === 'string' ? [raw] : Array.isArray(raw?.files) ? raw.files : []);
+  return files.flatMap(f => typeof f === 'string' && f.trim() ? [f] : typeof f?.path === 'string' && f.path.trim() ? [f.path] : []);
+}
+
+function explicitDeliveryArguments(value) {
+  if (value && typeof value === 'object') return value;
+  if (typeof value !== 'string') return undefined;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
+  } catch { return undefined; }
+}
+
 /** Determine whether a tool result should count as a successful mutation. */
 function isSuccessful(result) {
   const m = result.message;
@@ -153,15 +168,21 @@ export function foldSession(header, events, opts = {}) {
   const sessionId = header.id;
   const out = [];
   const calls = new Map();
-  const presented = new Set();
-  /** @type {Map<string, {path:string, timestamp:number, seq:number, callId:string}>} */
-  const lastState = new Map();
   const attachmentLocator = opts.resolveAttachment ?? (() => undefined);
   const bashCallIds = new Set();
-  const admittedTurns = new Map();
   const plans = new Map();
   const assistantTextByTurn = new Map();
   const explicitDeliveryTurns = new Set();
+  const keyOf = p => process.platform === 'win32' ? p.toLowerCase() : p;
+
+  const declareDelivery = (raw, timestamp, turn, callId) => {
+    explicitDeliveryTurns.add(turn);
+    for (const localPath of explicitFilePaths(raw)) {
+      const p = resolveFrom(cwd, localPath);
+      if (!p) continue;
+      out.push({ sessionId, timestamp, turn, kind: 'delivery', path: p, callId });
+    }
+  };
 
   for (const ev of events) {
     const d = ev.data;
@@ -175,44 +196,61 @@ export function foldSession(header, events, opts = {}) {
       if (cwd) for (const u of mentionedUserFiles(d, cwd, time)) out.push({ ...u, sessionId, seq: ev.seq });
       continue;
     }
-    if (ev.type === 'turn/start') {
-      admittedTurns.set(d.turn, true);
-      continue;
-    }
     if (ev.type === 'assistant/message') {
       // Only assistant-authored calls may contribute production evidence; human tool calls never do.
       for (const block of Array.isArray(d.message?.content) ? d.message.content : []) {
         if (block.type === 'tool-call' && ['bash', 'pwsh', 'terminal', 'run_code', 'workflow'].includes(block.name)) bashCallIds.add(block.id);
       }
-      // Keep the last non-empty assistant text per turn. A file explicitly reported with its
-      // absolute path in that final user-facing reply is a deliverable even when the assistant
-      // exported it with write instead of calling the deliverables/presented tool.
-      const text = contentText(d.message?.content);
+      let text = '';
+      for (const block of Array.isArray(d.message?.content) ? d.message.content : []) {
+        if (block.type === 'text') text += '\n' + (block.text ?? '');
+      }
       if (text.trim()) assistantTextByTurn.set(d.turn ?? 'final', text);
+      continue;
+    }
+    if (ev.type === 'deliverables/presented') {
+      declareDelivery(d.files, time, d.turn, d.callId);
       continue;
     }
     if (ev.type === 'tool/call') {
       const plan = submittedPlan(ev, sessionId, time);
       if (plan) plans.set(plan.planCallId, plan);
-      calls.set(d.callId, { name: d.name, arguments: d.arguments, timestamp: time, turn: d.turn });
+      const call = { name: d.name, arguments: d.arguments, timestamp: time, turn: d.turn };
+      if (d.name === 'present') call.delivery = explicitDeliveryArguments(d.arguments);
+      calls.set(d.callId, call);
       continue;
     }
     if (ev.type === 'tool/ptc-dispatch' || ev.type === 'tool/ptc-dispatch-start') {
       const plan = submittedPlan(ev, sessionId, time);
       if (plan) plans.set(plan.planCallId, plan);
+      const dispatchId = d?.subCallId ?? d?.rootCallId;
+      const turn = d?.turn ?? calls.get(d?.rootCallId)?.turn;
+      if (d?.name === 'present') {
+        const call = calls.get(dispatchId);
+        if (ev.type === 'tool/ptc-dispatch-start') {
+          const delivery = explicitDeliveryArguments(d.arguments);
+          if (delivery) calls.set(dispatchId, { name: 'present', delivery, timestamp: time, turn });
+        }
+        if (ev.type === 'tool/ptc-dispatch') {
+          if (d.isError === true || d.error !== undefined) continue;
+          const delivery = explicitDeliveryArguments(d.arguments) ?? call?.delivery;
+          if (delivery && cwd) declareDelivery(delivery.files, time, turn, dispatchId);
+        }
+        continue;
+      }
       // run_code executes tools through PTC. Their success is recorded on the final dispatch
       // event (not on -start), and must be folded just like a top-level write/edit/apply_patch.
       if (ev.type === 'tool/ptc-dispatch' && d?.isError !== true && d?.error === undefined && cwd) {
-        const call = { name: d.name, arguments: d.arguments, timestamp: time, turn: d.turn ?? calls.get(d.rootCallId)?.turn };
+        const call = { name: d.name, arguments: d.arguments, timestamp: time, turn };
         if (d.name === 'apply_patch') {
           const text = contentText(d.content);
           const stopped = d.meta?.stopped === true || d.stopped === true || /^Patch stopped/u.test(text);
           for (const m of patchResultEvidence(call, text, stopped, cwd, time)) {
-            out.push({ sessionId, seq: ev.seq, ...m, callId: d.subCallId ?? d.rootCallId, turn: call.turn });
+            out.push({ sessionId, seq: ev.seq, ...m, callId: dispatchId, turn });
           }
         } else {
           for (const m of completedMutation(call, { meta: d.meta, message: { isError: false, content: d.content } }, cwd, time)) {
-            out.push({ sessionId, seq: ev.seq, ...m, callId: d.subCallId ?? d.rootCallId, turn: call.turn });
+            out.push({ sessionId, seq: ev.seq, ...m, callId: dispatchId, turn });
           }
         }
       }
@@ -222,6 +260,10 @@ export function foldSession(header, events, opts = {}) {
       const callId = d.message?.toolCallId ?? d.message?.source?.callId;
       const call = calls.get(callId);
       if (!call || !isSuccessful(d)) continue;
+      if (call.name === 'present') {
+        if (call.delivery) declareDelivery(call.delivery.files, Math.max(time, call.timestamp ?? 0), d.turn ?? call.turn, callId);
+        continue;
+      }
       if (['bash', 'pwsh', 'terminal', 'run_code', 'workflow'].includes(call.name) && bashCallIds.has(callId) && cwd) {
         // A successful shell command is only a shell output candidate for its turn. The Host later accepts it only
         // when the existing workspaceChanges snapshot proves a file changed in that same turn. No command-string parsing.
@@ -241,17 +283,6 @@ export function foldSession(header, events, opts = {}) {
       }
       continue;
     }
-    if (ev.type === 'deliverables/presented') {
-      if (d.turn !== undefined) explicitDeliveryTurns.add(d.turn);
-      for (const f of Array.isArray(d.files) ? d.files : []) {
-        const p = resolveFrom(cwd, f.path);
-        if (!p) continue;
-        const k = p.toLowerCase();
-        out.push({ sessionId, timestamp: time, seq: ev.seq, kind: 'delivery', path: p, callId: d.callId, turn: d.turn });
-        if (!presented.has(k)) presented.add(k);
-      }
-      continue;
-    }
     if (ev.type === 'workspace/changes') {
       if (typeof opts.summary === 'function') {
         const s = opts.summary(sessionId, d.turn, ev.seq);
@@ -267,7 +298,7 @@ export function foldSession(header, events, opts = {}) {
   }
   for (const plan of plans.values()) out.push(plan);
   for (const e of out) {
-    if (!e.path || e.kind === 'delivery' || e.delivered === true) continue;
+    if (!e.path || ['delivery', 'user', 'attachment', 'workspace', 'plan'].includes(e.kind)) continue;
     // If this turn used the explicit deliverables channel, that list is authoritative; a path
     // incidentally linked in the final explanation must not turn helper scripts into outputs.
     if (e.turn !== undefined && explicitDeliveryTurns.has(e.turn)) continue;
@@ -280,11 +311,17 @@ export function foldSession(header, events, opts = {}) {
   // A completed rename keeps the delivery status of the source in this session.
   // Deleting a file clears that status so a later creation at the same path cannot inherit it.
   const deliveredPaths = new Set();
-  const keyOf = p => process.platform === 'win32' ? p.toLowerCase() : p;
   return out.flatMap(e => {
-    if (!e.path || ['user', 'attachment', 'workspace'].includes(e.kind)) return [e];
+    if (!e.path || ['plan', 'user', 'attachment', 'workspace'].includes(e.kind)) return [e];
     const key = keyOf(e.path);
-    if (e.kind === 'delete') deliveredPaths.delete(key);
+    if (e.kind === 'delivery') {
+      deliveredPaths.add(key);
+      return [e];
+    }
+    if (e.kind === 'delete') {
+      deliveredPaths.delete(key);
+      return [e];
+    }
     if (e.kind === 'move') {
       const source = keyOf(e.originPath);
       const delivered = deliveredPaths.delete(source) || e.delivered === true;
@@ -293,7 +330,7 @@ export function foldSession(header, events, opts = {}) {
       if (source === key) return [{ ...e, kind: 'update', delivered }];
       return [{ ...e, kind: 'delete', path: e.originPath, delivered: false }, { ...e, kind: 'update', delivered }];
     }
-    if (e.kind === 'delivery' || (e.kind !== 'delete' && e.delivered === true)) deliveredPaths.add(key);
+    if (e.delivered === true) deliveredPaths.add(key);
     return [e];
   });
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathKey, baseName } from '../shared/catalog.js';
 import { foldSession } from './evidence.js';
-import { withoutPluginImplementation } from './user-files.js';
+import { isPluginImplementationFile } from './user-files.js';
 import { BoundedScheduler } from './limiter.js';
 
 export function workspacePath(registry, workspace) {
@@ -154,12 +154,17 @@ export class OutputCatalog {
       for (const e of found) entries.push({ ...e, sessionId: s.id, workspaceId: sWs, cwd: sCwd });
     }
     const files = await this.materialize(entries, relevant, root, signal);
-    // Other conversations contribute only explicitly delivered AI outputs. A plain write in
-    // another conversation can be an internal script or working record, so it needs a
-    // deliverables/presented record (carried here as delivered:true). The current conversation
-    // keeps its broader rules, including its own plans and user-sent files. Implementation
-    // artifacts written while maintaining this plugin stay in the private ledger.
-    const scoped = withoutPluginImplementation(files.filter(f => f.kind === 'plan' ? f.sessionId === sessionId : (f.sessionId === sessionId || (f.origin === 'ai' && f.delivered === true))));
+    // Both file sections share the same admission rule: only delivered AI files, paths the user
+    // explicitly wrote in the current conversation, and plans from that conversation. Sent
+    // attachments and plain writes stay in the private ledger. Stop this plugin's own
+    // implementation files at the same boundary.
+    const scoped = files.filter(f => {
+      if (isPluginImplementationFile(f.path ?? '')) return false;
+      if (f.kind === 'plan') return f.sessionId === sessionId;
+      if (f.origin === 'attachment' || f.attachment === true) return false;
+      if (f.origin === 'user') return f.sessionId === sessionId;
+      return f.origin === 'ai' && f.delivered === true;
+    });
     // A source may have moved workspace or lost visibility while we were reading. Re-check the
     // registry before returning, and drop affected rows rather than leaking stale scope.
     const fresh = await this.sessions(signal, { titles: false });
@@ -258,6 +263,7 @@ export class OutputCatalog {
     }
     const out = [];
     const attachmentsOut = [];
+    const attachmentEvidence = [];
     const plansOut = [];
     for (const [sid, list] of bySession) {
       // First, per-path last recorded state from this session. A delete hides earlier AI ownership.
@@ -270,14 +276,21 @@ export class OutputCatalog {
         if (e.kind === 'plan') { plansOut.push({ sid, e }); continue; }
         if (e.kind === 'attachment') {
           // Attachments have no source path; each durable message attachment remains a distinct entry by content id.
-          attachmentsOut.push({ sid, e });
+          attachmentEvidence.push({ sid, e });
+          continue;
+        }
+        if (e.kind === 'user') {
+          if (e.path) {
+            const key = pathKey(path.resolve(e.cwd ?? root ?? '', e.path));
+            states.set(key, { ...e, key, delivered: false });
+          }
           continue;
         }
         if (!e.path) continue;
         const key = pathKey(path.resolve(e.cwd ?? root ?? '', e.path));
         if (e.kind === 'delete') {
           const prev = states.get(key);
-          if (prev) { prev.deletedAt = Math.max(prev.deletedAt ?? 0, e.timestamp); }
+          if (prev) { prev.deletedAt = Math.max(prev.deletedAt ?? 0, e.timestamp); prev.delivered = false; }
           // Only AI deletion hides an earlier AI output; a delete must not erase a user-sent file.
           continue;
         }
@@ -359,17 +372,30 @@ export class OutputCatalog {
       else entry.displayPath = canonical;
       resolved.push(Object.assign(entry, { _resolved: true }));
     }
+    for (const { sid, e } of attachmentEvidence) {
+      const s = sessions.find(item => item.id === sid);
+      const attachmentPath = e.path;
+      const entry = this.entry({
+        key: `${pathKey(attachmentPath)}#${e.attachmentId}`, sid, s, e, path: attachmentPath,
+        displayName: e.displayName, timestamp: e.timestamp, origin: 'attachment',
+        workspaceId: s?.workspaceId, workspacePath: s?.workspacePath ?? s?.header?.cwd,
+      });
+      entry.missing = e.missing === true;
+      entry.attachment = true;
+      entry.attachmentId = e.attachmentId;
+      entry.name = e.displayName;
+      entry.displayPath = e.displayName;
+      attachmentsOut.push(Object.assign(entry, { _attached: true }));
+    }
     // Drop raw placeholders and merge duplicate identities for the same session/origin; client handles section merges.
     const merged = new Map();
-    const attachments = [];
     for (const raw of resolved) {
       const k = `${raw.sessionId}|${raw.origin}|${raw.key}`;
       const prev = merged.get(k);
       if (!prev) { merged.set(k, raw); continue; }
       prev.timestamp = Math.max(prev.timestamp, raw.timestamp);
     }
-    for (const raw of attachmentsOut) attachments.push(raw);
-    const final = [...merged.values(), ...attachments];
+    const final = [...merged.values(), ...attachmentsOut];
     for (const x of final) { delete x._resolved; delete x._attached; }
     return final;
   }
